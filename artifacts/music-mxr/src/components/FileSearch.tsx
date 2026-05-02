@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import {
   Search, Folder, FolderOpen, FileMusic, Film,
   ChevronRight, ChevronDown, FolderInput, X, CheckSquare, Square, Trash2,
+  ArrowUp, ArrowDown,
 } from "lucide-react";
 
 declare module "react" {
@@ -246,6 +247,13 @@ interface Props {
   onLoadToDeckB: (track: LoadedTrack) => void;
 }
 
+function parseDuration(d: string): number {
+  const parts = d.split(":").map(Number);
+  if (parts.length === 2) return (parts[0] || 0) * 60 + (parts[1] || 0);
+  if (parts.length === 3) return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
+  return 0;
+}
+
 function TreeNode({
   node,
   depth = 0,
@@ -342,20 +350,13 @@ function TreeNode({
       {node.duration && (
         <span className="text-[11px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
       )}
-      <div className="flex gap-0.5 shrink-0 items-center">
-        <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_A} title="Load to Deck A">A</button>
-        <button onClick={() => onLoadToDeckB({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_B} title="Load to Deck B">B</button>
-        {node.url && (
-          <button onClick={() => onAddToQueue({ id: node.id, title, artist: node.artist ?? "", duration: node.duration ?? "--:--", url: node.url })} className={ABQ_Q} title="Add to Queue">Q</button>
-        )}
-        <button
-          onClick={() => onRemove(node.id)}
-          className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
-          title="Remove from library"
-        >
-          <X size={9} />
-        </button>
-      </div>
+      <button
+        onClick={() => onRemove(node.id)}
+        className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded shrink-0"
+        title="Remove from library"
+      >
+        <X size={9} />
+      </button>
     </div>
   );
 }
@@ -367,6 +368,10 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
   const [loading, setLoading] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [trackSelectMode, setTrackSelectMode] = useState(false);
+  const [trackSelectedIds, setTrackSelectedIds] = useState<Set<string>>(new Set());
+  const [sortField, setSortField] = useState<"default" | "title" | "artist" | "duration">("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dirInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -376,7 +381,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
     return () => { urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, []);
 
-  const results =
+  const filtered =
     query.trim().length > 0
       ? tracks.filter(
           (t) =>
@@ -384,6 +389,18 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
             t.artist.toLowerCase().includes(query.toLowerCase()),
         )
       : tracks;
+
+  const results =
+    sortField === "default"
+      ? filtered
+      : [...filtered].sort((a, b) => {
+          let cmp = 0;
+          if (sortField === "title") cmp = a.title.localeCompare(b.title);
+          else if (sortField === "artist") cmp = a.artist.localeCompare(b.artist);
+          else if (sortField === "duration")
+            cmp = parseDuration(a.duration) - parseDuration(b.duration);
+          return sortDir === "asc" ? cmp : -cmp;
+        });
 
   const removeNode = useCallback((id: string) => {
     setTree((prev) => {
@@ -422,6 +439,44 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
       return next;
     });
   }, []);
+
+  const toggleTrackSelect = useCallback((id: string) => {
+    setTrackSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const removeTrackSelected = useCallback(() => {
+    if (trackSelectedIds.size === 0) return;
+    const ids = new Set(trackSelectedIds);
+    setTree((prev) => {
+      let current = prev;
+      const allRemovedIds: string[] = [];
+      ids.forEach((id) => {
+        const { nodes, removedIds } = removeNodeFromTree(current, id);
+        current = nodes;
+        allRemovedIds.push(...removedIds, id);
+      });
+      setTracks((t) => t.filter((track) => !allRemovedIds.includes(track.id)));
+      return current;
+    });
+    setTrackSelectedIds(new Set());
+    setTrackSelectMode(false);
+  }, [trackSelectedIds]);
+
+  const toggleSortField = useCallback((field: "title" | "artist" | "duration") => {
+    if (sortField !== field) {
+      setSortField(field);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortField("default");
+      setSortDir("asc");
+    }
+  }, [sortField, sortDir]);
 
   const processFiles = useCallback(async (files: File[]) => {
     const mp = files.filter((f) => /\.(mp3|mp4)$/i.test(f.name));
@@ -591,62 +646,115 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
 
         {/* Search Results / Track List */}
         <div className="border border-border/50 rounded bg-background/50">
-          <div className="px-2 py-1 border-b border-border/50 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Search size={10} className="text-primary" />
-              <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                {query ? `Results for "${query}"` : "All Tracks"}
-              </span>
-            </div>
-            <span className="text-[11px] font-mono text-muted-foreground">{results.length} tracks</span>
+          <div className="px-2 py-1 border-b border-border/50 flex items-center gap-1.5 flex-wrap">
+            <Search size={10} className="text-primary shrink-0" />
+            <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+              {query ? `Results for "${query}"` : "All Tracks"}
+            </span>
+            <span className="text-[11px] font-mono text-muted-foreground ml-1 mr-auto">{results.length} tracks</span>
+
+            {/* Sort buttons */}
+            {(["title", "artist", "duration"] as const).map((f) => {
+              const active = sortField === f;
+              return (
+                <button
+                  key={f}
+                  onClick={() => toggleSortField(f)}
+                  className={`flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded border font-bold transition-colors ${
+                    active
+                      ? "bg-primary/20 border-primary/50 text-primary"
+                      : "border-border text-muted-foreground hover:border-primary/40"
+                  }`}
+                >
+                  {f === "title" ? "Title" : f === "artist" ? "Artist" : "Dur"}
+                  {active && (sortDir === "asc" ? <ArrowUp size={8} /> : <ArrowDown size={8} />)}
+                </button>
+              );
+            })}
+
+            {/* Track multiselect controls */}
+            {trackSelectMode && trackSelectedIds.size > 0 && (
+              <button
+                onClick={removeTrackSelected}
+                className="flex items-center gap-0.5 text-[10px] bg-destructive/20 text-destructive border border-destructive/40 px-1 py-0.5 rounded hover:bg-destructive/30 transition-colors font-bold"
+              >
+                <Trash2 size={8} />
+                {trackSelectedIds.size}
+              </button>
+            )}
+            <button
+              onClick={() => { setTrackSelectMode((v) => !v); setTrackSelectedIds(new Set()); }}
+              className={`text-[10px] px-1 py-0.5 rounded border transition-colors font-bold ${
+                trackSelectMode
+                  ? "bg-primary/20 border-primary/50 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40"
+              }`}
+            >
+              {trackSelectMode ? "Done" : "Select"}
+            </button>
           </div>
           <div className="max-h-48 overflow-y-auto">
             {results.length === 0 ? (
               <div className="p-4 text-center text-[12px] text-muted-foreground">No tracks found</div>
             ) : (
-              results.map((track, i) => (
-                <div
-                  key={track.id}
-                  className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-secondary/50 border-b border-border/30 last:border-0 group transition-colors"
-                  data-testid={`result-track-${track.id}`}
-                >
-                  <span className="text-[11px] font-mono text-muted-foreground/50 w-4 shrink-0">{i + 1}.</span>
-                  <FileMusic size={10} className={track.url ? "text-accent/80 shrink-0" : "text-primary/60 shrink-0"} />
-                  <div className="flex-1 min-w-0">
-                    <span className="text-[12px] text-foreground truncate block">
-                      {track.artist ? `${track.artist} – ` : ""}{track.title}
-                    </span>
+              results.map((track, i) => {
+                const isTrackSelected = trackSelectedIds.has(track.id);
+                return (
+                  <div
+                    key={track.id}
+                    className={`flex items-center gap-1.5 px-2 py-1.5 border-b border-border/30 last:border-0 group transition-colors ${
+                      isTrackSelected ? "bg-primary/10" : "hover:bg-secondary/50"
+                    }`}
+                    data-testid={`result-track-${track.id}`}
+                  >
+                    {trackSelectMode ? (
+                      <button onClick={() => toggleTrackSelect(track.id)} className="shrink-0 text-muted-foreground hover:text-primary">
+                        {isTrackSelected ? <CheckSquare size={10} className="text-primary" /> : <Square size={10} />}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-mono text-muted-foreground/50 w-4 shrink-0">{i + 1}.</span>
+                    )}
+                    <FileMusic size={10} className={track.url ? "text-accent/80 shrink-0" : "text-primary/60 shrink-0"} />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[12px] text-foreground truncate block">
+                        {track.artist ? `${track.artist} – ` : ""}{track.title}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
+                    <div className="flex gap-0.5 shrink-0 items-center">
+                      {!trackSelectMode && (
+                        <>
+                          <button
+                            data-testid={`btn-track-deck-a-${track.id}`}
+                            onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
+                            className={ABQ_A}
+                            title="Load to Deck A"
+                          >A</button>
+                          <button
+                            data-testid={`btn-track-deck-b-${track.id}`}
+                            onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
+                            className={ABQ_B}
+                            title="Load to Deck B"
+                          >B</button>
+                          <button
+                            data-testid={`btn-track-queue-${track.id}`}
+                            onClick={() => onAddToQueue(track)}
+                            className={ABQ_Q}
+                            title="Add to Queue"
+                          >Q</button>
+                        </>
+                      )}
+                      <button
+                        onClick={() => removeNode(track.id)}
+                        className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
+                        title="Remove from library"
+                      >
+                        <X size={9} />
+                      </button>
+                    </div>
                   </div>
-                  <span className="text-[11px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
-                  <div className="flex gap-0.5 shrink-0 items-center">
-                    <button
-                      data-testid={`btn-track-deck-a-${track.id}`}
-                      onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
-                      className={ABQ_A}
-                      title="Load to Deck A"
-                    >A</button>
-                    <button
-                      data-testid={`btn-track-deck-b-${track.id}`}
-                      onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
-                      className={ABQ_B}
-                      title="Load to Deck B"
-                    >B</button>
-                    <button
-                      data-testid={`btn-track-queue-${track.id}`}
-                      onClick={() => onAddToQueue(track)}
-                      className={ABQ_Q}
-                      title="Add to Queue"
-                    >Q</button>
-                    <button
-                      onClick={() => removeNode(track.id)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
-                      title="Remove from library"
-                    >
-                      <X size={9} />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

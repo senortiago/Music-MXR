@@ -474,7 +474,21 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     }
   };
 
+  const cueA = () => {
+    const el = audioARef.current;
+    el.pause();
+    el.currentTime = 0;
+    setDeckA((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
+  };
+
   const cueB = () => {
+    const el = audioBRef.current;
+    el.pause();
+    el.currentTime = 0;
+    setDeckB((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
+  };
+
+  const stopB = () => {
     const el = audioBRef.current;
     el.pause();
     el.currentTime = 0;
@@ -587,6 +601,14 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           </div>
 
           <div className="flex items-center gap-1.5 mb-2">
+            <button
+              data-testid="btn-deck-a-cue"
+              onClick={cueA}
+              disabled={!deckA.hasFile}
+              className="flex items-center justify-center w-8 h-8 rounded border border-primary/50 text-primary text-[12px] font-bold hover:bg-primary/10 transition-all disabled:opacity-40"
+            >
+              CUE
+            </button>
             <button
               data-testid="btn-deck-a-play"
               onClick={togglePlayA}
@@ -714,7 +736,8 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <button
               data-testid="btn-deck-b-cue"
               onClick={cueB}
-              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[12px] font-bold hover:bg-accent/10 transition-all"
+              disabled={!deckB.hasFile}
+              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[12px] font-bold hover:bg-accent/10 transition-all disabled:opacity-40"
             >
               CUE
             </button>
@@ -729,6 +752,14 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               }`}
             >
               {deckB.playing ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+            <button
+              data-testid="btn-deck-b-stop"
+              onClick={stopB}
+              disabled={!deckB.hasFile}
+              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
+            >
+              <Square size={12} />
             </button>
             <button
               data-testid="btn-deck-b-next"

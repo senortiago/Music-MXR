@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   DndContext,
   closestCenter,
@@ -110,11 +110,15 @@ interface Props {
 }
 
 export default function SongQueue({ extraTracks = [] }: Props) {
-  const [queue, setQueue] = useState<QueueTrack[]>(() => {
-    const ids = new Set(INITIAL_QUEUE.map((t) => t.id));
-    const extra = extraTracks.filter((t) => !ids.has(t.id));
-    return [...INITIAL_QUEUE, ...extra];
-  });
+  const [queue, setQueue] = useState<QueueTrack[]>([...INITIAL_QUEUE]);
+  const seenIds = useRef(new Set(INITIAL_QUEUE.map((t) => t.id)));
+
+  useEffect(() => {
+    const newTracks = extraTracks.filter((t) => !seenIds.current.has(t.id));
+    if (newTracks.length === 0) return;
+    newTracks.forEach((t) => seenIds.current.add(t.id));
+    setQueue((q) => [...q, ...newTracks]);
+  }, [extraTracks]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

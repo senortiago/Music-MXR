@@ -14,7 +14,8 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Radio } from "lucide-react";
+import { GripVertical, Radio, Palette } from "lucide-react";
+import { useTheme, THEMES, type Theme } from "@/hooks/useTheme";
 
 import DeckPlayer, { LoadedTrack } from "@/components/DeckPlayer";
 import FileSearch from "@/components/FileSearch";
@@ -122,6 +123,63 @@ function DraggablePanel({ id, height, onResize, children }: DraggablePanelProps)
       >
         <div className="w-12 h-px rounded-full bg-border/60 group-hover:bg-primary/50 transition-colors" />
       </div>
+    </div>
+  );
+}
+
+function ThemePicker() {
+  const { theme, setTheme } = useTheme();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const active = THEMES.find((t) => t.id === theme) ?? THEMES[0];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-2 py-1 rounded border border-border/60 bg-secondary/60 hover:bg-secondary text-[11px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+        title="Change theme"
+      >
+        <Palette size={11} />
+        <span className="flex items-center gap-1">
+          <span className="w-2 h-2 rounded-full inline-block" style={{ background: active.dotA }} />
+          <span className="w-2 h-2 rounded-full inline-block" style={{ background: active.dotB }} />
+        </span>
+        <span className="uppercase tracking-wider">{active.label}</span>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1.5 z-50 bg-card border border-border rounded shadow-lg p-1.5 flex flex-col gap-0.5 min-w-[130px]">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => { setTheme(t.id as Theme); setOpen(false); }}
+              className={`flex items-center gap-2 px-2.5 py-1.5 rounded text-[11px] font-mono w-full text-left transition-colors
+                ${theme === t.id
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                }`}
+            >
+              <span className="flex gap-1 shrink-0">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.dotA }} />
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.dotB }} />
+              </span>
+              <span className="uppercase tracking-wider">{t.label}</span>
+              {theme === t.id && <span className="ml-auto text-primary text-[9px]">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -251,6 +309,7 @@ export default function MusicMXR() {
             v1.0
           </span>
         </div>
+        <ThemePicker />
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <div className="w-2 h-2 rounded-full bg-green-500" />

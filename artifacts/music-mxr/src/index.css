@@ -220,6 +220,104 @@
   }
 }
 
+/* ── GLASS theme ─────────────────────────────────────────── */
+[data-theme="glass"] {
+  --background: 230 40% 8%;
+  --foreground: 220 20% 92%;
+  --border: 230 30% 22%;
+  --card: 230 35% 12%;
+  --card-foreground: 220 20% 92%;
+  --card-border: 230 30% 22%;
+  --sidebar: 230 40% 10%;
+  --sidebar-foreground: 220 15% 85%;
+  --sidebar-border: 230 30% 20%;
+  --sidebar-primary: 187 100% 50%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 230 30% 17%;
+  --sidebar-accent-foreground: 220 15% 85%;
+  --sidebar-ring: 187 100% 50%;
+  --primary: 187 100% 50%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 230 30% 18%;
+  --secondary-foreground: 220 15% 80%;
+  --muted: 230 30% 15%;
+  --muted-foreground: 220 12% 55%;
+  --accent: 270 70% 65%;
+  --accent-foreground: 0 0% 100%;
+  --accent-border: hsl(270 70% 65%);
+  --input: 230 30% 20%;
+  --ring: 187 100% 50%;
+  --popover: 230 35% 12%;
+  --popover-foreground: 220 20% 92%;
+  --popover-border: 230 30% 22%;
+}
+
+/* ── NEON theme ──────────────────────────────────────────── */
+[data-theme="neon"] {
+  --app-font-sans: 'Courier New', Courier, monospace;
+  --radius: 0rem;
+  --background: 0 0% 3%;
+  --foreground: 133 80% 75%;
+  --border: 133 60% 18%;
+  --card: 0 0% 6%;
+  --card-foreground: 133 80% 75%;
+  --card-border: 133 60% 18%;
+  --sidebar: 0 0% 4%;
+  --sidebar-foreground: 133 80% 65%;
+  --sidebar-border: 133 60% 14%;
+  --sidebar-primary: 133 100% 50%;
+  --sidebar-primary-foreground: 0 0% 0%;
+  --sidebar-accent: 0 0% 10%;
+  --sidebar-accent-foreground: 133 80% 65%;
+  --sidebar-ring: 133 100% 50%;
+  --primary: 133 100% 50%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 10%;
+  --secondary-foreground: 133 80% 65%;
+  --muted: 0 0% 8%;
+  --muted-foreground: 133 25% 40%;
+  --accent: 330 100% 50%;
+  --accent-foreground: 0 0% 100%;
+  --accent-border: hsl(330 100% 50%);
+  --input: 0 0% 12%;
+  --ring: 133 100% 50%;
+  --popover: 0 0% 6%;
+  --popover-foreground: 133 80% 75%;
+  --popover-border: 133 60% 18%;
+}
+
+/* ── STUDIO theme ────────────────────────────────────────── */
+[data-theme="studio"] {
+  --background: 220 12% 8%;
+  --foreground: 40 15% 90%;
+  --border: 220 10% 20%;
+  --card: 220 12% 12%;
+  --card-foreground: 40 15% 90%;
+  --card-border: 220 10% 20%;
+  --sidebar: 220 12% 10%;
+  --sidebar-foreground: 40 10% 85%;
+  --sidebar-border: 220 10% 18%;
+  --sidebar-primary: 38 95% 52%;
+  --sidebar-primary-foreground: 0 0% 8%;
+  --sidebar-accent: 220 10% 16%;
+  --sidebar-accent-foreground: 40 10% 85%;
+  --sidebar-ring: 38 95% 52%;
+  --primary: 38 95% 52%;
+  --primary-foreground: 0 0% 8%;
+  --secondary: 220 10% 18%;
+  --secondary-foreground: 40 10% 80%;
+  --muted: 220 10% 14%;
+  --muted-foreground: 220 8% 50%;
+  --accent: 199 90% 55%;
+  --accent-foreground: 0 0% 8%;
+  --accent-border: hsl(199 90% 55%);
+  --input: 220 10% 20%;
+  --ring: 38 95% 52%;
+  --popover: 220 12% 12%;
+  --popover-foreground: 40 15% 90%;
+  --popover-border: 220 10% 20%;
+}
+
 /* Waveform animation */
 @keyframes wave-bar {
   0%, 100% { height: 20%; }

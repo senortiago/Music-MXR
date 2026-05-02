@@ -65,7 +65,7 @@ function SortableRow({ track, index, onRemove, isNext }: {
       <div
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground shrink-0"
+        className="cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-primary shrink-0"
         data-testid={`drag-handle-${track.id}`}
       >
         <GripVertical size={12} />
@@ -163,8 +163,8 @@ export default function SongQueue({ extraTracks = [] }: Props) {
         </div>
       </div>
 
-      {/* Two-column layout for the queue */}
-      <div className="border border-border/50 rounded bg-background/50 max-h-48 overflow-y-auto">
+      {/* Single-column sortable list */}
+      <div className="border border-border/50 rounded bg-background/50 max-h-60 overflow-y-auto">
         {queue.length === 0 ? (
           <div className="p-6 text-center text-[10px] text-muted-foreground">
             Queue is empty — search for tracks to add
@@ -172,30 +172,15 @@ export default function SongQueue({ extraTracks = [] }: Props) {
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={queue.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-              <div className="grid grid-cols-2">
-                <div className="border-r border-border/30">
-                  {queue.slice(0, Math.ceil(queue.length / 2)).map((track, i) => (
-                    <SortableRow
-                      key={track.id}
-                      track={track}
-                      index={i}
-                      onRemove={removeTrack}
-                      isNext={i === 0}
-                    />
-                  ))}
-                </div>
-                <div>
-                  {queue.slice(Math.ceil(queue.length / 2)).map((track, i) => (
-                    <SortableRow
-                      key={track.id}
-                      track={track}
-                      index={Math.ceil(queue.length / 2) + i}
-                      onRemove={removeTrack}
-                      isNext={false}
-                    />
-                  ))}
-                </div>
-              </div>
+              {queue.map((track, i) => (
+                <SortableRow
+                  key={track.id}
+                  track={track}
+                  index={i}
+                  onRemove={removeTrack}
+                  isNext={i === 0}
+                />
+              ))}
             </SortableContext>
           </DndContext>
         )}

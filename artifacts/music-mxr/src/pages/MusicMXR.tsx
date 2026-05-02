@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   DndContext,
   closestCenter,
@@ -132,12 +132,37 @@ export default function MusicMXR() {
   const [deckALoaded, setDeckALoaded] = useState<LoadedTrack | undefined>();
   const [deckBLoaded, setDeckBLoaded] = useState<LoadedTrack | undefined>();
 
-  const [panelOrder, setPanelOrder] = useState<PanelId[]>([...PANEL_IDS]);
-  const [panelHeights, setPanelHeights] = useState<Record<PanelId, number>>({ ...DEFAULT_HEIGHTS });
+  const [panelOrder, setPanelOrder] = useState<PanelId[]>(() => {
+    try {
+      const s = localStorage.getItem("mxr-panel-order");
+      if (s) {
+        const p = JSON.parse(s) as string[];
+        if (Array.isArray(p) && p.length === PANEL_IDS.length && p.every((id) => (PANEL_IDS as string[]).includes(id))) return p as PanelId[];
+      }
+    } catch {}
+    return [...PANEL_IDS];
+  });
+
+  const [panelHeights, setPanelHeights] = useState<Record<PanelId, number>>(() => {
+    try {
+      const s = localStorage.getItem("mxr-panel-heights");
+      if (s) return { ...DEFAULT_HEIGHTS, ...(JSON.parse(s) as Record<string, number>) };
+    } catch {}
+    return { ...DEFAULT_HEIGHTS };
+  });
 
   // Column widths for side-by-side rows (left column, px)
-  const [queueColWidth, setQueueColWidth] = useState(560);
-  const [eqColWidth, setEqColWidth] = useState(620);
+  const [queueColWidth, setQueueColWidth] = useState(() => {
+    try { return Number(localStorage.getItem("mxr-queue-col")) || 560; } catch { return 560; }
+  });
+  const [eqColWidth, setEqColWidth] = useState(() => {
+    try { return Number(localStorage.getItem("mxr-eq-col")) || 620; } catch { return 620; }
+  });
+
+  useEffect(() => { localStorage.setItem("mxr-panel-order", JSON.stringify(panelOrder)); }, [panelOrder]);
+  useEffect(() => { localStorage.setItem("mxr-panel-heights", JSON.stringify(panelHeights)); }, [panelHeights]);
+  useEffect(() => { localStorage.setItem("mxr-queue-col", String(queueColWidth)); }, [queueColWidth]);
+  useEffect(() => { localStorage.setItem("mxr-eq-col", String(eqColWidth)); }, [eqColWidth]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })

@@ -3,6 +3,13 @@ import {
   Search, Folder, FolderOpen, FileMusic, Film,
   ChevronRight, ChevronDown, FolderInput, X, CheckSquare, Square, Trash2,
 } from "lucide-react";
+
+declare module "react" {
+  interface InputHTMLAttributes<T> {
+    webkitdirectory?: boolean | string;
+    mozdirectory?: boolean | string;
+  }
+}
 import type { LoadedTrack } from "@/components/DeckPlayer";
 
 interface FileNode {
@@ -146,6 +153,55 @@ function fileNameToTitle(name: string): string {
   return name.replace(/\.(mp3|mp4)$/i, "").replace(/[-_]/g, " ");
 }
 
+async function buildTreeFromFiles(
+  files: FileList | File[],
+): Promise<{ node: FileNode | null; tracks: TrackInfo[] }> {
+  const all = Array.from(files).filter((f) => /\.(mp3|mp4)$/i.test(f.name));
+  if (all.length === 0) return { node: null, tracks: [] };
+
+  const rootName = all[0].webkitRelativePath
+    ? all[0].webkitRelativePath.split("/")[0]
+    : "Local Files";
+
+  type DirBucket = { dirs: Map<string, DirBucket>; files: FileNode[] };
+  const root: DirBucket = { dirs: new Map(), files: [] };
+  const allTracks: TrackInfo[] = [];
+
+  for (const file of all) {
+    const duration = await getFileDuration(file);
+    const url = URL.createObjectURL(file);
+    const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
+    const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const title = fileNameToTitle(file.name);
+    const parts = file.webkitRelativePath
+      ? file.webkitRelativePath.split("/")
+      : [rootName, file.name];
+    const artist = parts.length > 2 ? parts[parts.length - 2] : rootName;
+    const fileNode: FileNode = { id, name: file.name, type: ext, duration, url, artist };
+    allTracks.push({ id, title, artist, duration, url });
+
+    let cur = root;
+    for (let i = 1; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      if (!cur.dirs.has(seg)) cur.dirs.set(seg, { dirs: new Map(), files: [] });
+      cur = cur.dirs.get(seg)!;
+    }
+    cur.files.push(fileNode);
+  }
+
+  function bucketToNode(name: string, bucket: DirBucket): FileNode {
+    const children: FileNode[] = [
+      ...bucket.files,
+      ...Array.from(bucket.dirs.entries()).map(([n, b]) => bucketToNode(n, b)),
+    ];
+    return { id: `dir-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, type: "folder", children };
+  }
+
+  const node = bucketToNode(rootName, root);
+  if (!node.children?.length) return { node: null, tracks: [] };
+  return { node, tracks: allTracks };
+}
+
 async function buildTreeFromDirHandle(
   handle: FileSystemDirectoryHandle,
   depth = 0,
@@ -286,7 +342,7 @@ function TreeNode({
       {node.duration && (
         <span className="text-[11px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
       )}
-      <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex gap-0.5 shrink-0 items-center">
         <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_A} title="Load to Deck A">A</button>
         <button onClick={() => onLoadToDeckB({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_B} title="Load to Deck B">B</button>
         {node.url && (
@@ -294,7 +350,7 @@ function TreeNode({
         )}
         <button
           onClick={() => onRemove(node.id)}
-          className="text-muted-foreground hover:text-destructive p-0.5 rounded transition-colors"
+          className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
           title="Remove from library"
         >
           <X size={9} />
@@ -312,6 +368,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dirInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -397,25 +454,27 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
     setLoading(false);
   }, []);
 
+  const addNodes = useCallback((node: FileNode, newTracks: TrackInfo[]) => {
+    newTracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
+    setTree((prev) => [...prev, node]);
+    setTracks((prev) => [...prev, ...newTracks]);
+  }, []);
+
   const chooseFolder = useCallback(async () => {
     if ("showDirectoryPicker" in window) {
       try {
         const handle = await window.showDirectoryPicker({ mode: "read" });
         setLoading(true);
         const { node, tracks: newTracks } = await buildTreeFromDirHandle(handle);
-        if (node) {
-          newTracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
-          setTree((prev) => [...prev, node]);
-          setTracks((prev) => [...prev, ...newTracks]);
-        }
+        if (node) addNodes(node, newTracks);
         setLoading(false);
       } catch {
         setLoading(false);
       }
     } else {
-      fileInputRef.current?.click();
+      dirInputRef.current?.click();
     }
-  }, []);
+  }, [addNodes]);
 
   return (
     <div className="bg-card border border-border rounded-lg p-3">
@@ -458,6 +517,25 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
             processFiles(files);
+            e.target.value = "";
+          }}
+        />
+        {/* Folder picker fallback (used when showDirectoryPicker is unavailable) */}
+        <input
+          ref={dirInputRef}
+          type="file"
+          webkitdirectory=""
+          multiple
+          accept=".mp3,.mp4"
+          className="hidden"
+          data-testid="input-dir-fallback"
+          onChange={async (e) => {
+            const files = e.target.files;
+            if (!files || files.length === 0) return;
+            setLoading(true);
+            const { node, tracks: newTracks } = await buildTreeFromFiles(files);
+            if (node) addNodes(node, newTracks);
+            setLoading(false);
             e.target.value = "";
           }}
         />
@@ -540,7 +618,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
-                  <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex gap-0.5 shrink-0 items-center">
                     <button
                       data-testid={`btn-track-deck-a-${track.id}`}
                       onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
@@ -561,7 +639,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                     >Q</button>
                     <button
                       onClick={() => removeNode(track.id)}
-                      className="text-muted-foreground hover:text-destructive p-0.5 rounded transition-colors"
+                      className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
                       title="Remove from library"
                     >
                       <X size={9} />

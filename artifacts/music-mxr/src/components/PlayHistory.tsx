@@ -24,9 +24,9 @@ interface Props {
   onAddToQueue: (track: { id: string; title: string; artist: string; duration: string }) => void;
 }
 
-const ABQ_A = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
-const ABQ_B = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
-const ABQ_Q = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
+const ABQ_A = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
+const ABQ_B = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
+const ABQ_Q = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
 
 export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue }: Props) {
   const [history, setHistory] = useState<HistoryEntry[]>(INITIAL_HISTORY);
@@ -36,15 +36,15 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
       <div className="flex items-center justify-between mb-2 shrink-0">
         <div className="flex items-center gap-2">
           <History size={13} className="text-muted-foreground" />
-          <h3 className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">Play History</h3>
-          <span className="text-[9px] bg-secondary text-muted-foreground px-1.5 rounded font-mono border border-border/50">
+          <h3 className="text-[12px] font-bold tracking-widest text-muted-foreground uppercase">Play History</h3>
+          <span className="text-[11px] bg-secondary text-muted-foreground px-1.5 rounded font-mono border border-border/50">
             {history.length} played
           </span>
         </div>
         <button
           data-testid="btn-clear-history"
           onClick={() => setHistory([])}
-          className="flex items-center gap-1 text-[9px] text-muted-foreground/50 hover:text-destructive transition-colors px-1.5 py-0.5 border border-border/50 rounded"
+          className="flex items-center gap-1 text-[11px] text-muted-foreground/50 hover:text-destructive transition-colors px-1.5 py-0.5 border border-border/50 rounded"
         >
           <Trash2 size={9} />
           Clear
@@ -53,7 +53,7 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
 
       <div className="border border-border/50 rounded bg-background/50 flex-1 overflow-y-auto">
         {history.length === 0 ? (
-          <div className="p-4 text-center text-[10px] text-muted-foreground">No play history yet</div>
+          <div className="p-4 text-center text-[12px] text-muted-foreground">No play history yet</div>
         ) : (
           [...history].reverse().map((entry, i) => (
             <div
@@ -63,18 +63,18 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
                 i === 0 ? "bg-primary/5" : "hover:bg-secondary/30"
               }`}
             >
-              <span className="text-[9px] font-mono text-muted-foreground/40 w-4 text-right shrink-0">
+              <span className="text-[11px] font-mono text-muted-foreground/40 w-4 text-right shrink-0">
                 {history.length - i}.
               </span>
               <div className="flex-1 min-w-0">
-                <span className={`text-[10px] truncate block ${i === 0 ? "text-primary" : "text-foreground/70"}`}>
+                <span className={`text-[12px] truncate block ${i === 0 ? "text-primary" : "text-foreground/70"}`}>
                   {entry.artist} – {entry.title}
                 </span>
               </div>
-              <span className="text-[9px] font-mono text-muted-foreground shrink-0">{entry.duration}</span>
+              <span className="text-[11px] font-mono text-muted-foreground shrink-0">{entry.duration}</span>
               <div className="flex items-center gap-1 shrink-0">
                 <Clock size={9} className="text-muted-foreground/40" />
-                <span className="text-[9px] font-mono text-muted-foreground/50">{entry.playedAt}</span>
+                <span className="text-[11px] font-mono text-muted-foreground/50">{entry.playedAt}</span>
               </div>
               <div className="flex gap-0.5 shrink-0">
                 <button

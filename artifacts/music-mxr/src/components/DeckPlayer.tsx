@@ -59,7 +59,19 @@ const formatTime = (secs: number) => {
   return `${m}:${s.toString().padStart(2, "0")}`;
 };
 
-const waveformBars = Array.from({ length: 48 });
+function drawSpectrum(canvas: HTMLCanvasElement, data: Uint8Array, color: string) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const { width, height } = canvas;
+  ctx.clearRect(0, 0, width, height);
+  const barCount = data.length;
+  const barW = width / barCount - 0.5;
+  for (let i = 0; i < barCount; i++) {
+    const barH = (data[i] / 255) * height;
+    ctx.fillStyle = color;
+    ctx.fillRect(i * (barW + 0.5), height - barH, barW, barH);
+  }
+}
 
 const METADATA_TIMEOUT_MS = 5000;
 
@@ -117,6 +129,17 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   const rafRef = useRef<number>(0);
   const blobUrlARef = useRef<string | null>(null);
   const blobUrlBRef = useRef<string | null>(null);
+  const canvasARef = useRef<HTMLCanvasElement>(null);
+  const canvasBRef = useRef<HTMLCanvasElement>(null);
+  const analyserARef = useRef<AnalyserNode | null>(null);
+  const analyserBRef = useRef<AnalyserNode | null>(null);
+  const freqDataARef = useRef<Uint8Array | null>(null);
+  const freqDataBRef = useRef<Uint8Array | null>(null);
+  const autoMixRef = useRef(false);
+  const autoMixTriggeredRef = useRef(false);
+  const volumeARef = useRef(85);
+  const volumeBRef = useRef(75);
+  const crossfaderRef = useRef(50);
 
   const [deckA, setDeckA] = useState<DeckState>({
     playing: false,
@@ -144,6 +167,11 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
   const [crossfader, setCrossfader] = useState(50);
 
+  useEffect(() => { autoMixRef.current = autoMix; if (!autoMix) autoMixTriggeredRef.current = false; }, [autoMix]);
+  useEffect(() => { volumeARef.current = deckA.volume; }, [deckA.volume]);
+  useEffect(() => { volumeBRef.current = deckB.volume; }, [deckB.volume]);
+  useEffect(() => { crossfaderRef.current = crossfader; }, [crossfader]);
+
   const getOrCreateContext = useCallback(() => {
     if (!audioCtxRef.current) {
       const ctx = new AudioContext();
@@ -156,11 +184,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   const setupDeckAGraph = useCallback(() => {
     const ctx = getOrCreateContext();
     if (!sourceARef.current) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyserARef.current = analyser;
+      freqDataARef.current = new Uint8Array(analyser.frequencyBinCount);
       const gain = ctx.createGain();
       gain.connect(ctx.destination);
       gainARef.current = gain;
       const src = ctx.createMediaElementSource(audioARef.current);
-      src.connect(gain);
+      src.connect(analyser);
+      analyser.connect(gain);
       sourceARef.current = src;
     }
   }, [getOrCreateContext]);
@@ -168,11 +201,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   const setupDeckBGraph = useCallback(() => {
     const ctx = getOrCreateContext();
     if (!sourceBRef.current) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyserBRef.current = analyser;
+      freqDataBRef.current = new Uint8Array(analyser.frequencyBinCount);
       const gain = ctx.createGain();
       gain.connect(ctx.destination);
       gainBRef.current = gain;
       const src = ctx.createMediaElementSource(audioBRef.current);
-      src.connect(gain);
+      src.connect(analyser);
+      analyser.connect(gain);
       sourceBRef.current = src;
     }
   }, [getOrCreateContext]);
@@ -259,6 +297,48 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     const elB = audioBRef.current;
     const durA = isFinite(elA.duration) ? elA.duration : 0;
     const durB = isFinite(elB.duration) ? elB.duration : 0;
+
+    // Draw real-time spectrum for Deck A
+    if (analyserARef.current && freqDataARef.current && canvasARef.current) {
+      analyserARef.current.getByteFrequencyData(freqDataARef.current);
+      drawSpectrum(canvasARef.current, freqDataARef.current, "hsl(187 100% 45% / 0.85)");
+    }
+    // Draw real-time spectrum for Deck B
+    if (analyserBRef.current && freqDataBRef.current && canvasBRef.current) {
+      analyserBRef.current.getByteFrequencyData(freqDataBRef.current);
+      drawSpectrum(canvasBRef.current, freqDataBRef.current, "hsl(45 100% 52% / 0.85)");
+    }
+
+    // Auto-mix logic
+    if (autoMixRef.current && durA > 0 && !elA.paused) {
+      const remaining = durA - elA.currentTime;
+      // Trigger deck B at 30s remaining
+      if (remaining <= 30 && !autoMixTriggeredRef.current) {
+        const bSrc = elB.src;
+        const hasB = bSrc && bSrc !== "" && bSrc !== window.location.href;
+        if (hasB && elB.paused) {
+          autoMixTriggeredRef.current = true;
+          elB.play()
+            .then(() => setDeckB((p) => ({ ...p, playing: true })))
+            .catch(() => {});
+        }
+      }
+      // Crossfade over final 20s
+      if (remaining <= 20 && remaining > 0) {
+        const t = (20 - remaining) / 20;
+        const newXfade = Math.min(100, 50 + t * 50);
+        const rounded = Math.round(newXfade);
+        if (rounded !== crossfaderRef.current) {
+          crossfaderRef.current = rounded;
+          setCrossfader(rounded);
+        }
+        const xA = Math.cos((newXfade / 100) * (Math.PI / 2));
+        const xB = Math.sin((newXfade / 100) * (Math.PI / 2));
+        if (gainARef.current) gainARef.current.gain.value = (volumeARef.current / 100) * xA;
+        if (gainBRef.current) gainBRef.current.gain.value = (volumeBRef.current / 100) * xB;
+      }
+    }
+
     setDeckA((prev) => ({
       ...prev,
       currentTime: elA.currentTime,
@@ -455,17 +535,17 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
         {/* DECK A */}
         <div className="bg-background border border-border rounded p-3">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold tracking-widest text-primary uppercase">Deck A</span>
+            <span className="text-[12px] font-bold tracking-widest text-primary uppercase">Deck A</span>
             <div className="flex items-center gap-1">
               <button
                 data-testid="btn-deck-a-load"
                 onClick={() => fileARef.current?.click()}
-                className="flex items-center gap-1 text-[9px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-primary/50 hover:text-primary transition-all"
+                className="flex items-center gap-1 text-[11px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-primary/50 hover:text-primary transition-all"
               >
                 <FolderOpen size={9} />
                 LOAD
               </button>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+              <span className={`text-[12px] px-1.5 py-0.5 rounded border font-bold ${
                 deckA.playing
                   ? "bg-primary/20 text-primary border-primary/30"
                   : "bg-secondary text-muted-foreground border-border"
@@ -478,30 +558,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="mb-2">
             <div className="text-sm font-bold text-foreground truncate">{trackA.title}</div>
             <div className="text-xs text-muted-foreground truncate">{trackA.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{trackA.album}</div>
+            <div className="text-[12px] text-muted-foreground/60 truncate">{trackA.album}</div>
           </div>
 
-          {/* Waveform */}
-          <div className="h-12 bg-background/50 border border-border/50 rounded flex items-end px-1 gap-px overflow-hidden mb-2">
-            {waveformBars.map((_, i) => {
-              const isPlayed = (i / waveformBars.length) * 100 < deckA.progress;
-              const delay = (i * 37) % 800;
-              const baseH = 20 + Math.sin(i * 0.8) * 30 + Math.cos(i * 0.3) * 20;
-              return (
-                <div
-                  key={i}
-                  className={`flex-1 rounded-sm transition-colors ${
-                    isPlayed ? "bg-primary" : "bg-primary/25"
-                  } ${deckA.playing && isPlayed ? "waveform-bar" : ""}`}
-                  style={{
-                    height: `${Math.max(10, Math.min(90, baseH))}%`,
-                    animationDelay: `${delay}ms`,
-                    animationDuration: `${400 + (i * 31) % 600}ms`,
-                  }}
-                />
-              );
-            })}
-          </div>
+          {/* Waveform — real-time spectrum */}
+          <canvas
+            ref={canvasARef}
+            width={560}
+            height={48}
+            className="w-full h-12 bg-background/50 border border-border/50 rounded mb-2"
+          />
 
           {/* Progress bar — clickable */}
           <div
@@ -514,7 +580,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             />
           </div>
 
-          <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
+          <div className="flex justify-between text-[12px] font-mono text-muted-foreground mb-2">
             <span>{formatTime(elapsedA)}</span>
             <span className="text-primary font-bold">-{formatTime(remainA)}</span>
             <span>{formatTime(durA)}</span>
@@ -558,7 +624,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                 onChange={(e) => setDeckA((p) => ({ ...p, volume: +e.target.value }))}
                 className="flex-1 h-1 accent-primary cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-primary w-7 text-right">{deckA.volume}</span>
+              <span className="text-[12px] font-mono text-primary w-7 text-right">{deckA.volume}</span>
             </div>
             <div className="flex items-center gap-2">
               <Gauge size={10} className="text-muted-foreground shrink-0" />
@@ -568,16 +634,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                 onChange={(e) => setDeckA((p) => ({ ...p, speed: +e.target.value }))}
                 className="flex-1 h-1 accent-primary cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckA.speed}%</span>
+              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckA.speed}%</span>
             </div>
           </div>
         </div>
 
         {/* CROSSFADER */}
         <div className="flex flex-col items-center justify-center gap-2 py-2">
-          <span className="text-[9px] font-bold tracking-widest text-muted-foreground uppercase">Xfade</span>
+          <span className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">Xfade</span>
           <div className="flex flex-col items-center gap-1">
-            <span className="text-[9px] font-mono text-primary">A</span>
+            <span className="text-[11px] font-mono text-primary">A</span>
             <input
               data-testid="slider-crossfader"
               type="range" min={0} max={100} value={crossfader}
@@ -585,25 +651,25 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               className="h-24 accent-primary cursor-pointer"
               style={{ writingMode: "vertical-lr", direction: "rtl" }}
             />
-            <span className="text-[9px] font-mono text-accent">B</span>
+            <span className="text-[11px] font-mono text-accent">B</span>
           </div>
-          <span className="text-[9px] font-mono text-muted-foreground">{crossfader}</span>
+          <span className="text-[11px] font-mono text-muted-foreground">{crossfader}</span>
         </div>
 
         {/* DECK B */}
         <div className="bg-background border border-border rounded p-3">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold tracking-widest text-accent uppercase">Deck B</span>
+            <span className="text-[12px] font-bold tracking-widest text-accent uppercase">Deck B</span>
             <div className="flex items-center gap-1">
               <button
                 data-testid="btn-deck-b-load"
                 onClick={() => fileBRef.current?.click()}
-                className="flex items-center gap-1 text-[9px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-accent/50 hover:text-accent transition-all"
+                className="flex items-center gap-1 text-[11px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-accent/50 hover:text-accent transition-all"
               >
                 <FolderOpen size={9} />
                 LOAD
               </button>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+              <span className={`text-[12px] px-1.5 py-0.5 rounded border font-bold ${
                 deckB.playing
                   ? "bg-accent/20 text-accent border-accent/30"
                   : "bg-secondary text-muted-foreground border-border"
@@ -616,29 +682,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="mb-2">
             <div className="text-sm font-bold text-foreground truncate">{trackB.title}</div>
             <div className="text-xs text-muted-foreground truncate">{trackB.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{trackB.album}</div>
+            <div className="text-[12px] text-muted-foreground/60 truncate">{trackB.album}</div>
           </div>
 
-          {/* Waveform */}
-          <div className="h-12 bg-background/50 border border-border/50 rounded flex items-end px-1 gap-px overflow-hidden mb-2">
-            {waveformBars.map((_, i) => {
-              const isPlayed = (i / waveformBars.length) * 100 < deckB.progress;
-              const h = 20 + Math.sin(i * 0.6) * 25 + Math.cos(i * 0.4) * 18;
-              return (
-                <div
-                  key={i}
-                  className={`flex-1 rounded-sm transition-colors ${
-                    isPlayed ? "bg-accent" : "bg-accent/30"
-                  } ${deckB.playing && isPlayed ? "waveform-bar" : ""}`}
-                  style={{
-                    height: `${Math.max(8, Math.min(85, h))}%`,
-                    animationDelay: `${(i * 41) % 800}ms`,
-                    animationDuration: `${400 + (i * 29) % 600}ms`,
-                  }}
-                />
-              );
-            })}
-          </div>
+          {/* Waveform — real-time spectrum */}
+          <canvas
+            ref={canvasBRef}
+            width={560}
+            height={48}
+            className="w-full h-12 bg-background/50 border border-border/50 rounded mb-2"
+          />
 
           {/* Progress bar — clickable */}
           <div
@@ -651,7 +704,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             />
           </div>
 
-          <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
+          <div className="flex justify-between text-[12px] font-mono text-muted-foreground mb-2">
             <span>{formatTime(elapsedB)}</span>
             <span className="text-accent font-bold">-{formatTime(remainB)}</span>
             <span>{formatTime(durB)}</span>
@@ -661,7 +714,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <button
               data-testid="btn-deck-b-cue"
               onClick={cueB}
-              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[10px] font-bold hover:bg-accent/10 transition-all"
+              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[12px] font-bold hover:bg-accent/10 transition-all"
             >
               CUE
             </button>
@@ -694,7 +747,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                 onChange={(e) => setDeckB((p) => ({ ...p, volume: +e.target.value }))}
                 className="flex-1 h-1 accent-accent cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckB.volume}</span>
+              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckB.volume}</span>
             </div>
             <div className="flex items-center gap-2">
               <Gauge size={10} className="text-muted-foreground shrink-0" />
@@ -704,7 +757,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                 onChange={(e) => setDeckB((p) => ({ ...p, speed: +e.target.value }))}
                 className="flex-1 h-1 accent-accent cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckB.speed}%</span>
+              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckB.speed}%</span>
             </div>
           </div>
         </div>

@@ -222,16 +222,16 @@ export default function MusicMXR() {
         <div className="flex items-center gap-2">
           <Radio size={16} className="text-primary" />
           <span className="text-sm font-bold tracking-widest text-foreground">MUSIC MXR</span>
-          <span className="text-[9px] text-muted-foreground font-mono bg-secondary px-1.5 py-0.5 rounded border border-border/50">
+          <span className="text-[11px] text-muted-foreground font-mono bg-secondary px-1.5 py-0.5 rounded border border-border/50">
             v1.0
           </span>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <div className="w-2 h-2 rounded-full bg-green-500" />
-            <span className="text-[9px] text-muted-foreground font-mono">AUDIO ENGINE READY</span>
+            <span className="text-[11px] text-muted-foreground font-mono">AUDIO ENGINE READY</span>
           </div>
-          <span className="text-[9px] font-mono text-muted-foreground/50">
+          <span className="text-[11px] font-mono text-muted-foreground/50">
             {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         </div>
@@ -256,7 +256,7 @@ export default function MusicMXR() {
       </div>
 
       {/* Status Bar */}
-      <div className="flex items-center justify-between px-4 py-1 bg-card border-t border-border text-[9px] font-mono text-muted-foreground/60 shrink-0">
+      <div className="flex items-center justify-between px-4 py-1 bg-card border-t border-border text-[11px] font-mono text-muted-foreground/60 shrink-0">
         <span>Reads local mp3, mp4 formats  •  Auto-mix with fade in/out  •  Streams to Icecast server</span>
         <span className="text-muted-foreground/30">Drag grip to reorder panels  •  Drag bottom edge to resize</span>
       </div>

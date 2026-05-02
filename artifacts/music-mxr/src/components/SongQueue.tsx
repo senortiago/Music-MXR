@@ -72,7 +72,7 @@ function SortableRow({ track, index, onRemove, isNext }: {
       </div>
 
       {/* Index */}
-      <span className={`text-[9px] font-mono w-5 shrink-0 text-right ${isNext ? "text-primary font-bold" : "text-muted-foreground/50"}`}>
+      <span className={`text-[11px] font-mono w-5 shrink-0 text-right ${isNext ? "text-primary font-bold" : "text-muted-foreground/50"}`}>
         {index + 1}.
       </span>
 
@@ -85,13 +85,13 @@ function SortableRow({ track, index, onRemove, isNext }: {
 
       {/* Track info */}
       <div className="flex-1 min-w-0">
-        <span className={`text-[10px] truncate block ${isNext ? "text-primary font-medium" : "text-foreground/80"}`}>
+        <span className={`text-[12px] truncate block ${isNext ? "text-primary font-medium" : "text-foreground/80"}`}>
           {track.artist} – {track.title}
         </span>
       </div>
 
       {/* Duration */}
-      <span className="text-[9px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
+      <span className="text-[11px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
 
       {/* Remove */}
       <button
@@ -148,19 +148,19 @@ export default function SongQueue({ extraTracks = [] }: Props) {
       <div className="flex items-center justify-between mb-2 shrink-0">
         <div className="flex items-center gap-2">
           <ListMusic size={13} className="text-primary" />
-          <h3 className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">Song Queue</h3>
-          <span className="text-[9px] bg-primary/20 text-primary px-1.5 rounded font-mono border border-primary/30">
+          <h3 className="text-[12px] font-bold tracking-widest text-muted-foreground uppercase">Song Queue</h3>
+          <span className="text-[11px] bg-primary/20 text-primary px-1.5 rounded font-mono border border-primary/30">
             {queue.length} tracks
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[9px] font-mono text-muted-foreground">
+          <span className="text-[11px] font-mono text-muted-foreground">
             {totalMin}:{totalSec.toString().padStart(2, "0")} total
           </span>
           <button
             data-testid="btn-clear-queue"
             onClick={() => setQueue([])}
-            className="text-[9px] text-muted-foreground/50 hover:text-destructive transition-colors px-1.5 py-0.5 border border-border/50 rounded"
+            className="text-[11px] text-muted-foreground/50 hover:text-destructive transition-colors px-1.5 py-0.5 border border-border/50 rounded"
           >
             Clear
           </button>
@@ -170,7 +170,7 @@ export default function SongQueue({ extraTracks = [] }: Props) {
       {/* Single-column sortable list */}
       <div className="border border-border/50 rounded bg-background/50 flex-1 overflow-y-auto">
         {queue.length === 0 ? (
-          <div className="p-6 text-center text-[10px] text-muted-foreground">
+          <div className="p-6 text-center text-[12px] text-muted-foreground">
             Queue is empty — search for tracks to add
           </div>
         ) : (

@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import {
   Search, Folder, FolderOpen, FileMusic, Film,
-  ChevronRight, ChevronDown, FolderInput,
+  ChevronRight, ChevronDown, FolderInput, X, CheckSquare, Square, Trash2,
 } from "lucide-react";
 import type { LoadedTrack } from "@/components/DeckPlayer";
 
@@ -91,9 +91,32 @@ const HARDCODED_TRACKS: TrackInfo[] = [
   { id: "t15", title: "Smooth", artist: "Santana ft Rob Thomas", duration: "4:59" },
 ];
 
-const ABQ_A = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
-const ABQ_B = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
-const ABQ_Q = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
+const ABQ_A = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
+const ABQ_B = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
+const ABQ_Q = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
+
+function collectLeafIds(node: FileNode): string[] {
+  if (node.type !== "folder") return [node.id];
+  return (node.children ?? []).flatMap(collectLeafIds);
+}
+
+function removeNodeFromTree(
+  nodes: FileNode[],
+  id: string,
+): { nodes: FileNode[]; removedIds: string[] } {
+  const removedIds: string[] = [];
+  function walk(arr: FileNode[]): FileNode[] {
+    return arr.filter((n) => {
+      if (n.id === id) {
+        removedIds.push(...collectLeafIds(n));
+        return false;
+      }
+      if (n.children) n = { ...n, children: walk(n.children) };
+      return true;
+    });
+  }
+  return { nodes: walk(nodes), removedIds };
+}
 
 function getFileDuration(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -125,7 +148,7 @@ function fileNameToTitle(name: string): string {
 
 async function buildTreeFromDirHandle(
   handle: FileSystemDirectoryHandle,
-  depth: number = 0,
+  depth = 0,
 ): Promise<{ node: FileNode | null; tracks: TrackInfo[] }> {
   const children: FileNode[] = [];
   const tracks: TrackInfo[] = [];
@@ -139,7 +162,7 @@ async function buildTreeFromDirHandle(
       const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const title = fileNameToTitle(file.name);
-      children.push({ id, name: file.name, type: ext, duration, url });
+      children.push({ id, name: file.name, type: ext, duration, url, artist: handle.name });
       tracks.push({ id, title, artist: handle.name, duration, url });
     } else if (entry.kind === "directory" && depth < 4) {
       const sub = await buildTreeFromDirHandle(entry as FileSystemDirectoryHandle, depth + 1);
@@ -173,38 +196,74 @@ function TreeNode({
   onAddToQueue,
   onLoadToDeckA,
   onLoadToDeckB,
+  onRemove,
+  selectMode,
+  selectedIds,
+  onToggleSelect,
 }: {
   node: FileNode;
   depth?: number;
   onAddToQueue: Props["onAddToQueue"];
   onLoadToDeckA: Props["onLoadToDeckA"];
   onLoadToDeckB: Props["onLoadToDeckB"];
+  onRemove: (id: string) => void;
+  selectMode: boolean;
+  selectedIds: Set<string>;
+  onToggleSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(depth === 0);
+  const isSelected = selectedIds.has(node.id);
 
   if (node.type === "folder") {
     return (
       <div>
-        <button
-          onClick={() => setOpen(!open)}
-          className="flex items-center gap-1 w-full text-left py-0.5 px-1 rounded hover:bg-secondary/50 transition-colors group"
+        <div
+          className="flex items-center gap-1 w-full py-0.5 px-1 rounded hover:bg-secondary/50 transition-colors group"
           style={{ paddingLeft: `${depth * 12 + 4}px` }}
         >
-          {open ? (
-            <ChevronDown size={10} className="text-muted-foreground shrink-0" />
-          ) : (
-            <ChevronRight size={10} className="text-muted-foreground shrink-0" />
+          {selectMode && (
+            <button onClick={() => onToggleSelect(node.id)} className="shrink-0 text-muted-foreground hover:text-primary">
+              {isSelected ? <CheckSquare size={10} className="text-primary" /> : <Square size={10} />}
+            </button>
           )}
-          {open ? (
-            <FolderOpen size={11} className="text-accent shrink-0" />
-          ) : (
-            <Folder size={11} className="text-muted-foreground shrink-0" />
-          )}
-          <span className="text-[10px] text-foreground/80 truncate">{node.name}</span>
-        </button>
+          <button
+            onClick={() => setOpen(!open)}
+            className="flex items-center gap-1 flex-1 text-left min-w-0"
+          >
+            {open ? (
+              <ChevronDown size={10} className="text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronRight size={10} className="text-muted-foreground shrink-0" />
+            )}
+            {open ? (
+              <FolderOpen size={11} className="text-accent shrink-0" />
+            ) : (
+              <Folder size={11} className="text-muted-foreground shrink-0" />
+            )}
+            <span className="text-[12px] text-foreground/80 truncate">{node.name}</span>
+          </button>
+          <button
+            onClick={() => onRemove(node.id)}
+            className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive p-0.5 rounded"
+            title="Remove from library"
+          >
+            <X size={9} />
+          </button>
+        </div>
         {open &&
           node.children?.map((child) => (
-            <TreeNode key={child.id} node={child} depth={depth + 1} onAddToQueue={onAddToQueue} onLoadToDeckA={onLoadToDeckA} onLoadToDeckB={onLoadToDeckB} />
+            <TreeNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              onAddToQueue={onAddToQueue}
+              onLoadToDeckA={onLoadToDeckA}
+              onLoadToDeckB={onLoadToDeckB}
+              onRemove={onRemove}
+              selectMode={selectMode}
+              selectedIds={selectedIds}
+              onToggleSelect={onToggleSelect}
+            />
           ))}
       </div>
     );
@@ -217,13 +276,15 @@ function TreeNode({
       className="flex items-center gap-1 py-0.5 px-1 hover:bg-secondary/50 rounded group cursor-default"
       style={{ paddingLeft: `${depth * 12 + 4}px` }}
     >
-      <Icon
-        size={10}
-        className={node.type === "mp4" ? "text-chart-3 shrink-0" : "text-primary/70 shrink-0"}
-      />
-      <span className="text-[10px] text-muted-foreground truncate flex-1">{node.name}</span>
+      {selectMode && (
+        <button onClick={() => onToggleSelect(node.id)} className="shrink-0 text-muted-foreground hover:text-primary">
+          {isSelected ? <CheckSquare size={10} className="text-primary" /> : <Square size={10} />}
+        </button>
+      )}
+      <Icon size={10} className={node.type === "mp4" ? "text-chart-3 shrink-0" : "text-primary/70 shrink-0"} />
+      <span className="text-[12px] text-muted-foreground truncate flex-1">{node.name}</span>
       {node.duration && (
-        <span className="text-[9px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
+        <span className="text-[11px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
       )}
       <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
         <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_A} title="Load to Deck A">A</button>
@@ -231,6 +292,13 @@ function TreeNode({
         {node.url && (
           <button onClick={() => onAddToQueue({ id: node.id, title, artist: node.artist ?? "", duration: node.duration ?? "--:--", url: node.url })} className={ABQ_Q} title="Add to Queue">Q</button>
         )}
+        <button
+          onClick={() => onRemove(node.id)}
+          className="text-muted-foreground hover:text-destructive p-0.5 rounded transition-colors"
+          title="Remove from library"
+        >
+          <X size={9} />
+        </button>
       </div>
     </div>
   );
@@ -238,9 +306,11 @@ function TreeNode({
 
 export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB }: Props) {
   const [query, setQuery] = useState("");
-  const [localTree, setLocalTree] = useState<FileNode[]>([]);
-  const [localTracks, setLocalTracks] = useState<TrackInfo[]>([]);
+  const [tree, setTree] = useState<FileNode[]>(HARDCODED_TREE);
+  const [tracks, setTracks] = useState<TrackInfo[]>(HARDCODED_TRACKS);
   const [loading, setLoading] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
@@ -249,17 +319,52 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
     return () => { urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, []);
 
-  const allTracks = [...HARDCODED_TRACKS, ...localTracks];
-  const fileTree = [...HARDCODED_TREE, ...localTree];
-
   const results =
     query.trim().length > 0
-      ? allTracks.filter(
+      ? tracks.filter(
           (t) =>
             t.title.toLowerCase().includes(query.toLowerCase()) ||
             t.artist.toLowerCase().includes(query.toLowerCase()),
         )
-      : allTracks;
+      : tracks;
+
+  const removeNode = useCallback((id: string) => {
+    setTree((prev) => {
+      const { nodes: newNodes, removedIds } = removeNodeFromTree(prev, id);
+      setTracks((t) => t.filter((track) => !removedIds.includes(track.id)));
+      setSelectedIds((sel) => {
+        const next = new Set(sel);
+        removedIds.forEach((rid) => next.delete(rid));
+        next.delete(id);
+        return next;
+      });
+      return newNodes;
+    });
+  }, []);
+
+  const removeSelected = useCallback(() => {
+    if (selectedIds.size === 0) return;
+    setTree((prev) => {
+      let current = prev;
+      const allRemovedIds: string[] = [];
+      selectedIds.forEach((id) => {
+        const { nodes, removedIds } = removeNodeFromTree(current, id);
+        current = nodes;
+        allRemovedIds.push(...removedIds);
+      });
+      setTracks((t) => t.filter((track) => !allRemovedIds.includes(track.id)));
+      setSelectedIds(new Set());
+      return current;
+    });
+  }, [selectedIds]);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
 
   const processFiles = useCallback(async (files: File[]) => {
     const mp = files.filter((f) => /\.(mp3|mp4)$/i.test(f.name));
@@ -274,17 +379,11 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const title = fileNameToTitle(file.name);
       newTracks.push({ id, title, artist: "Local File", duration, url });
-      newNodes.push({ id, name: file.name, type: ext, duration, url });
+      newNodes.push({ id, name: file.name, type: ext, duration, url, artist: "Local File" });
     }
     newTracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
-    setLocalTracks((prev) => [...prev, ...newTracks]);
-    const folderNode: FileNode = {
-      id: `local-folder-${Date.now()}`,
-      name: "Local Files",
-      type: "folder",
-      children: newNodes,
-    };
-    setLocalTree((prev) => {
+    setTracks((prev) => [...prev, ...newTracks]);
+    setTree((prev) => {
       const existing = prev.find((n) => n.name === "Local Files");
       if (existing) {
         return prev.map((n) =>
@@ -293,21 +392,21 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
             : n,
         );
       }
-      return [...prev, folderNode];
+      return [...prev, { id: `local-folder-${Date.now()}`, name: "Local Files", type: "folder", children: newNodes }];
     });
     setLoading(false);
   }, []);
 
-  const openFolder = useCallback(async () => {
+  const chooseFolder = useCallback(async () => {
     if ("showDirectoryPicker" in window) {
       try {
         const handle = await window.showDirectoryPicker({ mode: "read" });
         setLoading(true);
-        const { node, tracks } = await buildTreeFromDirHandle(handle);
+        const { node, tracks: newTracks } = await buildTreeFromDirHandle(handle);
         if (node) {
-          tracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
-          setLocalTree((prev) => [...prev, node]);
-          setLocalTracks((prev) => [...prev, ...tracks]);
+          newTracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
+          setTree((prev) => [...prev, node]);
+          setTracks((prev) => [...prev, ...newTracks]);
         }
         setLoading(false);
       } catch {
@@ -320,7 +419,6 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
 
   return (
     <div className="bg-card border border-border rounded-lg p-3">
-      {/* Search bar + open folder button */}
       <div className="flex gap-2 mb-3">
         <div className="relative flex-1">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -333,7 +431,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
             className="w-full bg-background border border-input rounded pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors"
           />
           {query && (
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-primary font-mono">
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-primary font-mono">
               {results.length} found
             </span>
           )}
@@ -341,13 +439,13 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
 
         <button
           data-testid="btn-open-folder"
-          onClick={openFolder}
+          onClick={chooseFolder}
           disabled={loading}
-          title="Open folder or pick files"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-accent/50 bg-accent/10 text-accent hover:bg-accent/20 transition-colors text-[10px] font-medium disabled:opacity-50 shrink-0"
+          title="Choose a folder to load music from"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-accent/50 bg-accent/10 text-accent hover:bg-accent/20 transition-colors text-[12px] font-medium disabled:opacity-50 shrink-0"
         >
           <FolderInput size={12} />
-          {loading ? "Loading…" : "Open Folder"}
+          {loading ? "Loading…" : "Choose Folder"}
         </button>
 
         <input
@@ -370,34 +468,63 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
         <div className="border border-border/50 rounded bg-background/50">
           <div className="px-2 py-1 border-b border-border/50 flex items-center gap-1.5">
             <Folder size={10} className="text-accent" />
-            <span className="text-[9px] font-bold tracking-wider text-muted-foreground uppercase">Library</span>
-            {localTree.length > 0 && (
-              <span className="ml-auto text-[8px] bg-accent/20 text-accent px-1 rounded border border-accent/30 font-mono">
-                +local
-              </span>
-            )}
+            <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">Library</span>
+            <div className="ml-auto flex items-center gap-1">
+              {selectMode && selectedIds.size > 0 && (
+                <button
+                  onClick={removeSelected}
+                  className="flex items-center gap-0.5 text-[10px] bg-destructive/20 text-destructive border border-destructive/40 px-1 py-0.5 rounded hover:bg-destructive/30 transition-colors font-bold"
+                  title="Remove selected"
+                >
+                  <Trash2 size={8} />
+                  {selectedIds.size}
+                </button>
+              )}
+              <button
+                onClick={() => { setSelectMode((v) => !v); setSelectedIds(new Set()); }}
+                className={`text-[10px] px-1 py-0.5 rounded border transition-colors font-bold ${
+                  selectMode
+                    ? "bg-primary/20 border-primary/50 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/40"
+                }`}
+                title="Toggle multi-select"
+              >
+                {selectMode ? "Done" : "Select"}
+              </button>
+            </div>
           </div>
           <div className="p-1 max-h-48 overflow-y-auto">
-            {fileTree.map((node) => (
-              <TreeNode key={node.id} node={node} depth={0} onAddToQueue={onAddToQueue} onLoadToDeckA={onLoadToDeckA} onLoadToDeckB={onLoadToDeckB} />
+            {tree.map((node) => (
+              <TreeNode
+                key={node.id}
+                node={node}
+                depth={0}
+                onAddToQueue={onAddToQueue}
+                onLoadToDeckA={onLoadToDeckA}
+                onLoadToDeckB={onLoadToDeckB}
+                onRemove={removeNode}
+                selectMode={selectMode}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+              />
             ))}
           </div>
         </div>
 
-        {/* Search Results */}
+        {/* Search Results / Track List */}
         <div className="border border-border/50 rounded bg-background/50">
           <div className="px-2 py-1 border-b border-border/50 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Search size={10} className="text-primary" />
-              <span className="text-[9px] font-bold tracking-wider text-muted-foreground uppercase">
+              <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
                 {query ? `Results for "${query}"` : "All Tracks"}
               </span>
             </div>
-            <span className="text-[9px] font-mono text-muted-foreground">{results.length} tracks</span>
+            <span className="text-[11px] font-mono text-muted-foreground">{results.length} tracks</span>
           </div>
           <div className="max-h-48 overflow-y-auto">
             {results.length === 0 ? (
-              <div className="p-4 text-center text-[10px] text-muted-foreground">No tracks found</div>
+              <div className="p-4 text-center text-[12px] text-muted-foreground">No tracks found</div>
             ) : (
               results.map((track, i) => (
                 <div
@@ -405,38 +532,39 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                   className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-secondary/50 border-b border-border/30 last:border-0 group transition-colors"
                   data-testid={`result-track-${track.id}`}
                 >
-                  <span className="text-[9px] font-mono text-muted-foreground/50 w-4 shrink-0">{i + 1}.</span>
+                  <span className="text-[11px] font-mono text-muted-foreground/50 w-4 shrink-0">{i + 1}.</span>
                   <FileMusic size={10} className={track.url ? "text-accent/80 shrink-0" : "text-primary/60 shrink-0"} />
                   <div className="flex-1 min-w-0">
-                    <span className="text-[10px] text-foreground truncate block">
+                    <span className="text-[12px] text-foreground truncate block">
                       {track.artist ? `${track.artist} – ` : ""}{track.title}
                     </span>
                   </div>
-                  <span className="text-[9px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
-                  <div className="flex gap-0.5 shrink-0">
+                  <span className="text-[11px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
+                  <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       data-testid={`btn-track-deck-a-${track.id}`}
                       onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
                       className={ABQ_A}
                       title="Load to Deck A"
-                    >
-                      A
-                    </button>
+                    >A</button>
                     <button
                       data-testid={`btn-track-deck-b-${track.id}`}
                       onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
                       className={ABQ_B}
                       title="Load to Deck B"
-                    >
-                      B
-                    </button>
+                    >B</button>
                     <button
                       data-testid={`btn-track-queue-${track.id}`}
                       onClick={() => onAddToQueue(track)}
                       className={ABQ_Q}
                       title="Add to Queue"
+                    >Q</button>
+                    <button
+                      onClick={() => removeNode(track.id)}
+                      className="text-muted-foreground hover:text-destructive p-0.5 rounded transition-colors"
+                      title="Remove from library"
                     >
-                      Q
+                      <X size={9} />
                     </button>
                   </div>
                 </div>

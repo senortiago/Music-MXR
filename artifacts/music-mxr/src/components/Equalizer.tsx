@@ -52,14 +52,14 @@ export default function Equalizer() {
       {/* EQ Sliders */}
       <div className="flex-1">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">Equalizer</h3>
+          <h3 className="text-[12px] font-bold tracking-widest text-muted-foreground uppercase">Equalizer</h3>
           <div className="flex items-center gap-1">
             {Object.keys(PRESETS).map((name) => (
               <button
                 key={name}
                 data-testid={`btn-preset-${name.toLowerCase()}`}
                 onClick={() => setPreset(name)}
-                className={`text-[9px] px-1.5 py-0.5 rounded border transition-all ${
+                className={`text-[11px] px-1.5 py-0.5 rounded border transition-all ${
                   activePreset === name
                     ? "bg-primary/20 border-primary text-primary"
                     : "border-border text-muted-foreground hover:border-primary/40"
@@ -78,7 +78,7 @@ export default function Equalizer() {
             return (
               <div key={band.label} className="flex flex-col items-center gap-1 flex-1">
                 <span
-                  className="text-[9px] font-mono font-bold"
+                  className="text-[11px] font-mono font-bold"
                   style={{ color: getBarColor(val) }}
                 >
                   {val > 0 ? `+${val}` : val}
@@ -101,14 +101,14 @@ export default function Equalizer() {
                     }}
                   />
                 </div>
-                <span className="text-[8px] text-muted-foreground font-mono">{band.label}</span>
+                <span className="text-[10px] text-muted-foreground font-mono">{band.label}</span>
               </div>
             );
           })}
 
           {/* Master gain */}
           <div className="flex flex-col items-center gap-1 border-l border-border pl-2 ml-1">
-            <span className="text-[9px] font-mono text-accent font-bold">{masterGain}</span>
+            <span className="text-[11px] font-mono text-accent font-bold">{masterGain}</span>
             <div className="flex justify-center">
               <input
                 data-testid="slider-master-gain"
@@ -126,13 +126,13 @@ export default function Equalizer() {
                 }}
               />
             </div>
-            <span className="text-[8px] text-muted-foreground font-mono">MSTR</span>
+            <span className="text-[10px] text-muted-foreground font-mono">MSTR</span>
           </div>
         </div>
 
         {/* Center line indicator */}
         <div className="mt-1 border-t border-dashed border-border/40 relative">
-          <span className="absolute left-0 top-0 text-[8px] text-muted-foreground/50 -translate-y-1/2">0dB</span>
+          <span className="absolute left-0 top-0 text-[10px] text-muted-foreground/50 -translate-y-1/2">0dB</span>
         </div>
       </div>
     </div>

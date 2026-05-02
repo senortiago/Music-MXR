@@ -1,12 +1,23 @@
-import { useState, useEffect, useRef } from "react";
-import { Play, Pause, Square, SkipForward, Volume2, Gauge, Shuffle } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Play, Pause, Square, SkipForward, Volume2, Gauge, Shuffle, FolderOpen } from "lucide-react";
 
-interface Track {
+interface TrackInfo {
   title: string;
   artist: string;
   album: string;
   duration: string;
   durationSecs: number;
+}
+
+interface DeckState {
+  playing: boolean;
+  progress: number;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  speed: number;
+  track: TrackInfo | null;
+  hasFile: boolean;
 }
 
 export interface LoadedTrack {
@@ -16,22 +27,6 @@ export interface LoadedTrack {
   duration?: string;
 }
 
-const DECK_A_TRACK: Track = {
-  title: "Californication",
-  artist: "Red Hot Chili Peppers",
-  album: "Californication",
-  duration: "8:06",
-  durationSecs: 486,
-};
-
-const DECK_B_TRACK: Track = {
-  title: "Mamun",
-  artist: "Tassé Ménorat",
-  album: "Racines",
-  duration: "6:16",
-  durationSecs: 376,
-};
-
 interface DeckPlayerProps {
   autoMix: boolean;
   onAutoMixToggle: () => void;
@@ -39,55 +34,375 @@ interface DeckPlayerProps {
   deckBLoaded?: LoadedTrack;
 }
 
-export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deckBLoaded }: DeckPlayerProps) {
-  const [deckAPlaying, setDeckAPlaying] = useState(true);
-  const [deckAProgress, setDeckAProgress] = useState(42);
-  const [deckBProgress] = useState(0);
-  const [deckAVolume, setDeckAVolume] = useState(85);
-  const [deckBVolume, setDeckBVolume] = useState(75);
-  const [deckASpeed, setDeckASpeed] = useState(100);
-  const [deckBSpeed, setDeckBSpeed] = useState(100);
-  const [crossfader, setCrossfader] = useState(30);
-  const animRef = useRef<number>(0);
-  const lastTimeRef = useRef<number>(0);
+const DEFAULT_A: TrackInfo = {
+  title: "No Track Loaded",
+  artist: "—",
+  album: "Load an audio file to begin",
+  duration: "0:00",
+  durationSecs: 0,
+};
 
-  const deckA = deckALoaded
-    ? { title: deckALoaded.title, artist: deckALoaded.artist, album: deckALoaded.album ?? "", duration: DECK_A_TRACK.duration }
-    : DECK_A_TRACK;
-  const deckB = deckBLoaded
-    ? { title: deckBLoaded.title, artist: deckBLoaded.artist, album: deckBLoaded.album ?? "", duration: deckBLoaded.duration ?? DECK_B_TRACK.duration }
-    : DECK_B_TRACK;
+const DEFAULT_B: TrackInfo = {
+  title: "No Track Loaded",
+  artist: "—",
+  album: "Load an audio file to begin",
+  duration: "0:00",
+  durationSecs: 0,
+};
+
+const formatTime = (secs: number) => {
+  const safe = isFinite(secs) ? Math.floor(secs) : 0;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+};
+
+const waveformBars = Array.from({ length: 48 });
+
+const METADATA_TIMEOUT_MS = 5000;
+
+function buildTrackInfo(file: File, audioEl: HTMLAudioElement): Promise<TrackInfo> {
+  return new Promise((resolve) => {
+    const title = file.name.replace(/\.[^/.]+$/, "");
+    const fallback: TrackInfo = {
+      title,
+      artist: "Local File",
+      album: file.type || "Audio",
+      duration: "?:??",
+      durationSecs: 0,
+    };
+
+    const cleanup = () => {
+      audioEl.removeEventListener("loadedmetadata", onMeta);
+      audioEl.removeEventListener("error", onError);
+      clearTimeout(timer);
+    };
+
+    const onMeta = () => {
+      cleanup();
+      const dur = audioEl.duration;
+      const durSecs = isFinite(dur) ? Math.floor(dur) : 0;
+      resolve({ ...fallback, duration: formatTime(durSecs), durationSecs: durSecs });
+    };
+
+    const onError = () => {
+      cleanup();
+      console.warn("[DeckPlayer] Failed to load audio metadata for:", file.name);
+      resolve(fallback);
+    };
+
+    const timer = setTimeout(() => {
+      cleanup();
+      console.warn("[DeckPlayer] Metadata load timed out for:", file.name);
+      resolve(fallback);
+    }, METADATA_TIMEOUT_MS);
+
+    audioEl.addEventListener("loadedmetadata", onMeta);
+    audioEl.addEventListener("error", onError);
+  });
+}
+
+export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deckBLoaded }: DeckPlayerProps) {
+  const audioARef = useRef<HTMLAudioElement>(new Audio());
+  const audioBRef = useRef<HTMLAudioElement>(new Audio());
+  const fileARef = useRef<HTMLInputElement>(null);
+  const fileBRef = useRef<HTMLInputElement>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const gainARef = useRef<GainNode | null>(null);
+  const gainBRef = useRef<GainNode | null>(null);
+  const sourceARef = useRef<MediaElementAudioSourceNode | null>(null);
+  const sourceBRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const rafRef = useRef<number>(0);
+  const blobUrlARef = useRef<string | null>(null);
+  const blobUrlBRef = useRef<string | null>(null);
+
+  const [deckA, setDeckA] = useState<DeckState>({
+    playing: false,
+    progress: 0,
+    currentTime: 0,
+    duration: 0,
+    volume: 85,
+    speed: 100,
+    track: DEFAULT_A,
+    hasFile: false,
+  });
+
+  const [deckB, setDeckB] = useState<DeckState>({
+    playing: false,
+    progress: 0,
+    currentTime: 0,
+    duration: 0,
+    volume: 75,
+    speed: 100,
+    track: DEFAULT_B,
+    hasFile: false,
+  });
+
+  const [crossfader, setCrossfader] = useState(50);
 
   useEffect(() => {
-    if (!deckAPlaying) return;
-    const animate = (time: number) => {
-      if (lastTimeRef.current && time - lastTimeRef.current > 300) {
-        setDeckAProgress((p) => {
-          if (p >= 100) return 0;
-          return p + 0.1;
-        });
-        lastTimeRef.current = time;
-      } else if (!lastTimeRef.current) {
-        lastTimeRef.current = time;
-      }
-      animRef.current = requestAnimationFrame(animate);
-    };
-    animRef.current = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(animRef.current);
-  }, [deckAPlaying]);
+    if (deckALoaded && !deckA.hasFile) {
+      setDeckA((p) => ({
+        ...p,
+        track: {
+          title: deckALoaded.title,
+          artist: deckALoaded.artist,
+          album: deckALoaded.album ?? "",
+          duration: deckALoaded.duration ?? "0:00",
+          durationSecs: 0,
+        },
+      }));
+    }
+  }, [deckALoaded]);
 
-  const deckAElapsed = Math.floor((deckAProgress / 100) * DECK_A_TRACK.durationSecs);
-  const deckATimeLeft = DECK_A_TRACK.durationSecs - deckAElapsed;
-  const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s.toString().padStart(2, "0")}`;
+  useEffect(() => {
+    if (deckBLoaded && !deckB.hasFile) {
+      setDeckB((p) => ({
+        ...p,
+        track: {
+          title: deckBLoaded.title,
+          artist: deckBLoaded.artist,
+          album: deckBLoaded.album ?? "",
+          duration: deckBLoaded.duration ?? "0:00",
+          durationSecs: 0,
+        },
+      }));
+    }
+  }, [deckBLoaded]);
+
+  const getOrCreateContext = useCallback(() => {
+    if (!audioCtxRef.current) {
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+      ctx.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  const setupDeckAGraph = useCallback(() => {
+    const ctx = getOrCreateContext();
+    if (!sourceARef.current) {
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      gainARef.current = gain;
+      const src = ctx.createMediaElementSource(audioARef.current);
+      src.connect(gain);
+      sourceARef.current = src;
+    }
+  }, [getOrCreateContext]);
+
+  const setupDeckBGraph = useCallback(() => {
+    const ctx = getOrCreateContext();
+    if (!sourceBRef.current) {
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      gainBRef.current = gain;
+      const src = ctx.createMediaElementSource(audioBRef.current);
+      src.connect(gain);
+      sourceBRef.current = src;
+    }
+  }, [getOrCreateContext]);
+
+  const applyGains = useCallback((volA: number, volB: number, xfade: number) => {
+    const xA = Math.cos((xfade / 100) * (Math.PI / 2));
+    const xB = Math.sin((xfade / 100) * (Math.PI / 2));
+    if (gainARef.current) gainARef.current.gain.value = (volA / 100) * xA;
+    if (gainBRef.current) gainBRef.current.gain.value = (volB / 100) * xB;
+  }, []);
+
+  useEffect(() => {
+    applyGains(deckA.volume, deckB.volume, crossfader);
+  }, [deckA.volume, deckB.volume, crossfader, applyGains]);
+
+  useEffect(() => {
+    audioARef.current.playbackRate = deckA.speed / 100;
+  }, [deckA.speed]);
+
+  useEffect(() => {
+    audioBRef.current.playbackRate = deckB.speed / 100;
+  }, [deckB.speed]);
+
+  const syncProgress = useCallback(() => {
+    const elA = audioARef.current;
+    const elB = audioBRef.current;
+    const durA = isFinite(elA.duration) ? elA.duration : 0;
+    const durB = isFinite(elB.duration) ? elB.duration : 0;
+    setDeckA((prev) => ({
+      ...prev,
+      currentTime: elA.currentTime,
+      duration: durA,
+      progress: durA > 0 ? (elA.currentTime / durA) * 100 : prev.progress,
+    }));
+    setDeckB((prev) => ({
+      ...prev,
+      currentTime: elB.currentTime,
+      duration: durB,
+      progress: durB > 0 ? (elB.currentTime / durB) * 100 : prev.progress,
+    }));
+  }, []);
+
+  const anyPlaying = deckA.playing || deckB.playing;
+
+  useEffect(() => {
+    if (!anyPlaying) return;
+    let active = true;
+    const tick = () => {
+      if (!active) return;
+      syncProgress();
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      active = false;
+      cancelAnimationFrame(rafRef.current);
+    };
+  }, [anyPlaying, syncProgress]);
+
+  useEffect(() => {
+    const elA = audioARef.current;
+    const elB = audioBRef.current;
+    const handleEndA = () =>
+      setDeckA((p) => ({ ...p, playing: false, progress: 100, currentTime: p.duration }));
+    const handleEndB = () =>
+      setDeckB((p) => ({ ...p, playing: false, progress: 100, currentTime: p.duration }));
+    elA.addEventListener("ended", handleEndA);
+    elB.addEventListener("ended", handleEndB);
+    return () => {
+      elA.removeEventListener("ended", handleEndA);
+      elB.removeEventListener("ended", handleEndB);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      audioARef.current.pause();
+      audioBRef.current.pause();
+      audioCtxRef.current?.close();
+      if (blobUrlARef.current) URL.revokeObjectURL(blobUrlARef.current);
+      if (blobUrlBRef.current) URL.revokeObjectURL(blobUrlBRef.current);
+    };
+  }, []);
+
+  const resumeCtx = () => {
+    if (audioCtxRef.current?.state === "suspended") {
+      audioCtxRef.current.resume();
+    }
   };
 
-  const waveformBars = Array.from({ length: 48 });
+  const handleLoadA = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (blobUrlARef.current) URL.revokeObjectURL(blobUrlARef.current);
+    const url = URL.createObjectURL(file);
+    blobUrlARef.current = url;
+    const el = audioARef.current;
+    el.pause();
+    el.src = url;
+    el.load();
+    setupDeckAGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const info = await buildTrackInfo(file, el);
+    setDeckA((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
+    if (fileARef.current) fileARef.current.value = "";
+  };
+
+  const handleLoadB = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (blobUrlBRef.current) URL.revokeObjectURL(blobUrlBRef.current);
+    const url = URL.createObjectURL(file);
+    blobUrlBRef.current = url;
+    const el = audioBRef.current;
+    el.pause();
+    el.src = url;
+    el.load();
+    setupDeckBGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const info = await buildTrackInfo(file, el);
+    setDeckB((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
+    if (fileBRef.current) fileBRef.current.value = "";
+  };
+
+  const togglePlayA = () => {
+    resumeCtx();
+    setupDeckAGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const el = audioARef.current;
+    if (!deckA.hasFile) return;
+    if (deckA.playing) {
+      el.pause();
+      setDeckA((p) => ({ ...p, playing: false }));
+    } else {
+      el.play()
+        .then(() => setDeckA((p) => ({ ...p, playing: true })))
+        .catch((err: unknown) => console.warn("[DeckA] Playback failed:", err));
+    }
+  };
+
+  const stopA = () => {
+    const el = audioARef.current;
+    el.pause();
+    el.currentTime = 0;
+    setDeckA((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
+  };
+
+  const togglePlayB = () => {
+    resumeCtx();
+    setupDeckBGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const el = audioBRef.current;
+    if (!deckB.hasFile) return;
+    if (deckB.playing) {
+      el.pause();
+      setDeckB((p) => ({ ...p, playing: false }));
+    } else {
+      el.play()
+        .then(() => setDeckB((p) => ({ ...p, playing: true })))
+        .catch((err: unknown) => console.warn("[DeckB] Playback failed:", err));
+    }
+  };
+
+  const cueB = () => {
+    const el = audioBRef.current;
+    el.pause();
+    el.currentTime = 0;
+    setDeckB((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
+  };
+
+  const seekA = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!deckA.hasFile) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const dur = audioARef.current.duration || 0;
+    const newTime = pct * dur;
+    audioARef.current.currentTime = newTime;
+    setDeckA((p) => ({ ...p, currentTime: newTime, progress: dur > 0 ? pct * 100 : p.progress }));
+  };
+
+  const seekB = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!deckB.hasFile) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const dur = audioBRef.current.duration || 0;
+    const newTime = pct * dur;
+    audioBRef.current.currentTime = newTime;
+    setDeckB((p) => ({ ...p, currentTime: newTime, progress: dur > 0 ? pct * 100 : p.progress }));
+  };
+
+  const trackA = deckA.track ?? DEFAULT_A;
+  const trackB = deckB.track ?? DEFAULT_B;
+  const durA = deckA.duration || trackA.durationSecs;
+  const durB = deckB.duration || trackB.durationSecs;
+  const elapsedA = deckA.currentTime;
+  const remainA = Math.max(0, durA - elapsedA);
+  const elapsedB = deckB.currentTime;
+  const remainB = Math.max(0, durB - elapsedB);
 
   return (
     <div className="bg-card border border-border rounded-lg p-3">
+      <input ref={fileARef} type="file" accept="audio/*" className="hidden" onChange={handleLoadA} />
+      <input ref={fileBRef} type="file" accept="audio/*" className="hidden" onChange={handleLoadB} />
+
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-xs font-bold tracking-widest text-muted-foreground uppercase">Mixing Console</h2>
         <button
@@ -109,30 +424,43 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
         <div className="bg-background border border-border rounded p-3">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[10px] font-bold tracking-widest text-primary uppercase">Deck A</span>
-            <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded border border-primary/30 font-bold">
-              {deckALoaded ? "LOADED" : "PLAYING NOW"}
-            </span>
+            <div className="flex items-center gap-1">
+              <button
+                data-testid="btn-deck-a-load"
+                onClick={() => fileARef.current?.click()}
+                className="flex items-center gap-1 text-[9px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-primary/50 hover:text-primary transition-all"
+              >
+                <FolderOpen size={9} />
+                LOAD
+              </button>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                deckA.playing
+                  ? "bg-primary/20 text-primary border-primary/30"
+                  : "bg-secondary text-muted-foreground border-border"
+              }`}>
+                {deckA.playing ? "PLAYING" : deckA.hasFile ? "PAUSED" : "EMPTY"}
+              </span>
+            </div>
           </div>
 
-          {/* Track info */}
           <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{deckA.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{deckA.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{deckA.album}</div>
+            <div className="text-sm font-bold text-foreground truncate">{trackA.title}</div>
+            <div className="text-xs text-muted-foreground truncate">{trackA.artist}</div>
+            <div className="text-[10px] text-muted-foreground/60 truncate">{trackA.album}</div>
           </div>
 
           {/* Waveform */}
           <div className="h-12 bg-background/50 border border-border/50 rounded flex items-end px-1 gap-px overflow-hidden mb-2">
             {waveformBars.map((_, i) => {
-              const isPlayed = (i / waveformBars.length) * 100 < deckAProgress;
+              const isPlayed = (i / waveformBars.length) * 100 < deckA.progress;
               const delay = (i * 37) % 800;
-              const baseH = 20 + (Math.sin(i * 0.8) * 30) + (Math.cos(i * 0.3) * 20);
+              const baseH = 20 + Math.sin(i * 0.8) * 30 + Math.cos(i * 0.3) * 20;
               return (
                 <div
                   key={i}
                   className={`flex-1 rounded-sm transition-colors ${
                     isPlayed ? "bg-primary" : "bg-primary/25"
-                  } ${deckAPlaying && isPlayed ? "waveform-bar" : ""}`}
+                  } ${deckA.playing && isPlayed ? "waveform-bar" : ""}`}
                   style={{
                     height: `${Math.max(10, Math.min(90, baseH))}%`,
                     animationDelay: `${delay}ms`,
@@ -143,37 +471,41 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             })}
           </div>
 
-          {/* Progress bar */}
-          <div className="relative h-1.5 bg-secondary rounded-full mb-1.5 cursor-pointer">
+          {/* Progress bar — clickable */}
+          <div
+            className="relative h-1.5 bg-secondary rounded-full mb-1.5 cursor-pointer"
+            onClick={seekA}
+          >
             <div
-              className="h-full bg-primary rounded-full transition-all"
-              style={{ width: `${deckAProgress}%` }}
+              className="h-full bg-primary rounded-full transition-none"
+              style={{ width: `${deckA.progress}%` }}
             />
           </div>
 
-          {/* Time display */}
           <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
-            <span>{formatTime(deckAElapsed)}</span>
-            <span className="text-primary font-bold">{formatTime(deckATimeLeft)}</span>
-            <span>{deckA.duration}</span>
+            <span>{formatTime(elapsedA)}</span>
+            <span className="text-primary font-bold">-{formatTime(remainA)}</span>
+            <span>{formatTime(durA)}</span>
           </div>
 
-          {/* Controls */}
           <div className="flex items-center gap-1.5 mb-2">
             <button
               data-testid="btn-deck-a-play"
-              onClick={() => setDeckAPlaying(!deckAPlaying)}
-              className={`flex items-center justify-center w-8 h-8 rounded border transition-all ${
-                deckAPlaying
+              onClick={togglePlayA}
+              disabled={!deckA.hasFile}
+              className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                deckA.playing
                   ? "bg-primary/20 border-primary text-primary"
                   : "border-border text-muted-foreground hover:border-primary/50"
               }`}
             >
-              {deckAPlaying ? <Pause size={14} /> : <Play size={14} />}
+              {deckA.playing ? <Pause size={14} /> : <Play size={14} />}
             </button>
             <button
               data-testid="btn-deck-a-stop"
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80"
+              onClick={stopA}
+              disabled={!deckA.hasFile}
+              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
             >
               <Square size={12} />
             </button>
@@ -185,27 +517,26 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             </button>
           </div>
 
-          {/* Volume + Speed */}
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <Volume2 size={10} className="text-muted-foreground shrink-0" />
               <input
                 data-testid="slider-deck-a-volume"
-                type="range" min={0} max={100} value={deckAVolume}
-                onChange={(e) => setDeckAVolume(+e.target.value)}
+                type="range" min={0} max={100} value={deckA.volume}
+                onChange={(e) => setDeckA((p) => ({ ...p, volume: +e.target.value }))}
                 className="flex-1 h-1 accent-primary cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-primary w-7 text-right">{deckAVolume}</span>
+              <span className="text-[10px] font-mono text-primary w-7 text-right">{deckA.volume}</span>
             </div>
             <div className="flex items-center gap-2">
               <Gauge size={10} className="text-muted-foreground shrink-0" />
               <input
                 data-testid="slider-deck-a-speed"
-                type="range" min={50} max={150} value={deckASpeed}
-                onChange={(e) => setDeckASpeed(+e.target.value)}
+                type="range" min={50} max={150} value={deckA.speed}
+                onChange={(e) => setDeckA((p) => ({ ...p, speed: +e.target.value }))}
                 className="flex-1 h-1 accent-primary cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckASpeed}%</span>
+              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckA.speed}%</span>
             </div>
           </div>
         </div>
@@ -231,63 +562,88 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
         <div className="bg-background border border-border rounded p-3">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[10px] font-bold tracking-widest text-accent uppercase">Deck B</span>
-            <span className="text-[10px] bg-accent/20 text-accent px-1.5 py-0.5 rounded border border-accent/30 font-bold">
-              {deckBLoaded ? "LOADED" : "ON HOLD"}
-            </span>
+            <div className="flex items-center gap-1">
+              <button
+                data-testid="btn-deck-b-load"
+                onClick={() => fileBRef.current?.click()}
+                className="flex items-center gap-1 text-[9px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-accent/50 hover:text-accent transition-all"
+              >
+                <FolderOpen size={9} />
+                LOAD
+              </button>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                deckB.playing
+                  ? "bg-accent/20 text-accent border-accent/30"
+                  : "bg-secondary text-muted-foreground border-border"
+              }`}>
+                {deckB.playing ? "PLAYING" : deckB.hasFile ? "PAUSED" : "EMPTY"}
+              </span>
+            </div>
           </div>
 
-          {/* Track info */}
           <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{deckB.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{deckB.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{deckB.album}</div>
+            <div className="text-sm font-bold text-foreground truncate">{trackB.title}</div>
+            <div className="text-xs text-muted-foreground truncate">{trackB.artist}</div>
+            <div className="text-[10px] text-muted-foreground/60 truncate">{trackB.album}</div>
           </div>
 
-          {/* Time Left (large) */}
-          <div className="flex items-baseline gap-2 mb-2">
-            <span className="text-3xl font-mono font-bold text-accent">{deckB.duration}</span>
-            <span className="text-[10px] text-muted-foreground">time left</span>
-          </div>
-
-          {/* Static waveform */}
+          {/* Waveform */}
           <div className="h-12 bg-background/50 border border-border/50 rounded flex items-end px-1 gap-px overflow-hidden mb-2">
             {waveformBars.map((_, i) => {
-              const h = 20 + (Math.sin(i * 0.6) * 25) + (Math.cos(i * 0.4) * 18);
+              const isPlayed = (i / waveformBars.length) * 100 < deckB.progress;
+              const h = 20 + Math.sin(i * 0.6) * 25 + Math.cos(i * 0.4) * 18;
               return (
                 <div
                   key={i}
-                  className="flex-1 bg-accent/30 rounded-sm"
-                  style={{ height: `${Math.max(8, Math.min(85, h))}%` }}
+                  className={`flex-1 rounded-sm transition-colors ${
+                    isPlayed ? "bg-accent" : "bg-accent/30"
+                  } ${deckB.playing && isPlayed ? "waveform-bar" : ""}`}
+                  style={{
+                    height: `${Math.max(8, Math.min(85, h))}%`,
+                    animationDelay: `${(i * 41) % 800}ms`,
+                    animationDuration: `${400 + (i * 29) % 600}ms`,
+                  }}
                 />
               );
             })}
           </div>
 
-          {/* Progress bar (empty) */}
-          <div className="relative h-1.5 bg-secondary rounded-full mb-1.5">
-            <div className="h-full bg-accent rounded-full" style={{ width: `${deckBProgress}%` }} />
+          {/* Progress bar — clickable */}
+          <div
+            className="relative h-1.5 bg-secondary rounded-full mb-1.5 cursor-pointer"
+            onClick={seekB}
+          >
+            <div
+              className="h-full bg-accent rounded-full transition-none"
+              style={{ width: `${deckB.progress}%` }}
+            />
           </div>
 
-          {/* Time */}
           <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
-            <span>0:00</span>
-            <span className="text-accent font-bold">{deckB.duration}</span>
-            <span>{deckB.duration}</span>
+            <span>{formatTime(elapsedB)}</span>
+            <span className="text-accent font-bold">-{formatTime(remainB)}</span>
+            <span>{formatTime(durB)}</span>
           </div>
 
-          {/* Controls */}
           <div className="flex items-center gap-1.5 mb-2">
             <button
               data-testid="btn-deck-b-cue"
-              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[10px] font-bold"
+              onClick={cueB}
+              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[10px] font-bold hover:bg-accent/10 transition-all"
             >
               CUE
             </button>
             <button
               data-testid="btn-deck-b-play"
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-accent/50"
+              onClick={togglePlayB}
+              disabled={!deckB.hasFile}
+              className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                deckB.playing
+                  ? "bg-accent/20 border-accent text-accent"
+                  : "border-border text-muted-foreground hover:border-accent/50"
+              }`}
             >
-              <Play size={14} />
+              {deckB.playing ? <Pause size={14} /> : <Play size={14} />}
             </button>
             <button
               data-testid="btn-deck-b-next"
@@ -297,27 +653,26 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             </button>
           </div>
 
-          {/* Volume + Speed */}
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <Volume2 size={10} className="text-muted-foreground shrink-0" />
               <input
                 data-testid="slider-deck-b-volume"
-                type="range" min={0} max={100} value={deckBVolume}
-                onChange={(e) => setDeckBVolume(+e.target.value)}
+                type="range" min={0} max={100} value={deckB.volume}
+                onChange={(e) => setDeckB((p) => ({ ...p, volume: +e.target.value }))}
                 className="flex-1 h-1 accent-accent cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckBVolume}</span>
+              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckB.volume}</span>
             </div>
             <div className="flex items-center gap-2">
               <Gauge size={10} className="text-muted-foreground shrink-0" />
               <input
                 data-testid="slider-deck-b-speed"
-                type="range" min={50} max={150} value={deckBSpeed}
-                onChange={(e) => setDeckBSpeed(+e.target.value)}
+                type="range" min={50} max={150} value={deckB.speed}
+                onChange={(e) => setDeckB((p) => ({ ...p, speed: +e.target.value }))}
                 className="flex-1 h-1 accent-accent cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckBSpeed}%</span>
+              <span className="text-[10px] font-mono text-accent w-7 text-right">{deckB.speed}%</span>
             </div>
           </div>
         </div>

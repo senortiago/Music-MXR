@@ -48,7 +48,7 @@ export default function Equalizer() {
   };
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3 flex gap-4">
+    <div className="bg-card border border-border rounded-lg p-3 flex gap-4 h-full">
       {/* EQ Sliders */}
       <div className="flex-1">
         <div className="flex items-center justify-between mb-2">

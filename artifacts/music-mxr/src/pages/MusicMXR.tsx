@@ -187,11 +187,11 @@ export default function MusicMXR() {
       case "queue-history":
         return (
           <div className="flex gap-0 h-full">
-            <div style={{ width: `${Math.max(200, queueColWidth)}px`, flexShrink: 0, overflow: "hidden" }}>
+            <div style={{ width: `${Math.max(200, queueColWidth)}px`, flexShrink: 0 }} className="h-full overflow-hidden">
               <SongQueue extraTracks={extraQueueTracks} />
             </div>
             <HResizeHandle onDrag={(dx) => setQueueColWidth((w) => Math.max(200, w + dx))} />
-            <div className="flex-1 min-w-[180px] overflow-hidden">
+            <div className="flex-1 min-w-[180px] h-full overflow-hidden">
               <PlayHistory
                 onLoadToDeckA={setDeckALoaded}
                 onLoadToDeckB={setDeckBLoaded}
@@ -203,11 +203,11 @@ export default function MusicMXR() {
       case "eq-streamer":
         return (
           <div className="flex gap-0 h-full">
-            <div style={{ width: `${Math.max(200, eqColWidth)}px`, flexShrink: 0, overflow: "hidden" }}>
+            <div style={{ width: `${Math.max(200, eqColWidth)}px`, flexShrink: 0 }} className="h-full overflow-hidden">
               <Equalizer />
             </div>
             <HResizeHandle onDrag={(dx) => setEqColWidth((w) => Math.max(200, w + dx))} />
-            <div className="flex-1 min-w-[180px] overflow-hidden">
+            <div className="flex-1 min-w-[180px] h-full overflow-hidden">
               <StreamerPanel />
             </div>
           </div>

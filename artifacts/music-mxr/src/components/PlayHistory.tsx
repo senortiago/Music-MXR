@@ -32,8 +32,8 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
   const [history, setHistory] = useState<HistoryEntry[]>(INITIAL_HISTORY);
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3">
-      <div className="flex items-center justify-between mb-2">
+    <div className="bg-card border border-border rounded-lg p-3 h-full flex flex-col">
+      <div className="flex items-center justify-between mb-2 shrink-0">
         <div className="flex items-center gap-2">
           <History size={13} className="text-muted-foreground" />
           <h3 className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">Play History</h3>
@@ -51,7 +51,7 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
         </button>
       </div>
 
-      <div className="border border-border/50 rounded bg-background/50 max-h-36 overflow-y-auto">
+      <div className="border border-border/50 rounded bg-background/50 flex-1 overflow-y-auto">
         {history.length === 0 ? (
           <div className="p-4 text-center text-[10px] text-muted-foreground">No play history yet</div>
         ) : (

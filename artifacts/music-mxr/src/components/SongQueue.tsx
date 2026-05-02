@@ -144,8 +144,8 @@ export default function SongQueue({ extraTracks = [] }: Props) {
   const totalSec = totalDuration % 60;
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3">
-      <div className="flex items-center justify-between mb-2">
+    <div className="bg-card border border-border rounded-lg p-3 h-full flex flex-col">
+      <div className="flex items-center justify-between mb-2 shrink-0">
         <div className="flex items-center gap-2">
           <ListMusic size={13} className="text-primary" />
           <h3 className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">Song Queue</h3>
@@ -168,7 +168,7 @@ export default function SongQueue({ extraTracks = [] }: Props) {
       </div>
 
       {/* Single-column sortable list */}
-      <div className="border border-border/50 rounded bg-background/50 max-h-60 overflow-y-auto">
+      <div className="border border-border/50 rounded bg-background/50 flex-1 overflow-y-auto">
         {queue.length === 0 ? (
           <div className="p-6 text-center text-[10px] text-muted-foreground">
             Queue is empty — search for tracks to add

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { History, Trash2, Clock } from "lucide-react";
+import type { LoadedTrack } from "@/components/DeckPlayer";
 
 interface HistoryEntry {
   id: string;
@@ -17,7 +18,17 @@ const INITIAL_HISTORY: HistoryEntry[] = [
   { id: "h5", title: "AZAFES – BS", artist: "AZAFES", duration: "6:16", playedAt: "21:51" },
 ];
 
-export default function PlayHistory() {
+interface Props {
+  onLoadToDeckA: (track: LoadedTrack) => void;
+  onLoadToDeckB: (track: LoadedTrack) => void;
+  onAddToQueue: (track: { id: string; title: string; artist: string; duration: string }) => void;
+}
+
+const ABQ_A = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
+const ABQ_B = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
+const ABQ_Q = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
+
+export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue }: Props) {
   const [history, setHistory] = useState<HistoryEntry[]>(INITIAL_HISTORY);
 
   return (
@@ -48,7 +59,7 @@ export default function PlayHistory() {
             <div
               key={entry.id}
               data-testid={`history-row-${entry.id}`}
-              className={`flex items-center gap-2 px-2 py-1.5 border-b border-border/30 last:border-0 transition-colors ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 border-b border-border/30 last:border-0 transition-colors ${
                 i === 0 ? "bg-primary/5" : "hover:bg-secondary/30"
               }`}
             >
@@ -64,6 +75,32 @@ export default function PlayHistory() {
               <div className="flex items-center gap-1 shrink-0">
                 <Clock size={9} className="text-muted-foreground/40" />
                 <span className="text-[9px] font-mono text-muted-foreground/50">{entry.playedAt}</span>
+              </div>
+              <div className="flex gap-0.5 shrink-0">
+                <button
+                  data-testid={`btn-history-deck-a-${entry.id}`}
+                  onClick={() => onLoadToDeckA({ title: entry.title, artist: entry.artist, duration: entry.duration })}
+                  className={ABQ_A}
+                  title="Load to Deck A"
+                >
+                  A
+                </button>
+                <button
+                  data-testid={`btn-history-deck-b-${entry.id}`}
+                  onClick={() => onLoadToDeckB({ title: entry.title, artist: entry.artist, duration: entry.duration })}
+                  className={ABQ_B}
+                  title="Load to Deck B"
+                >
+                  B
+                </button>
+                <button
+                  data-testid={`btn-history-queue-${entry.id}`}
+                  onClick={() => onAddToQueue({ id: entry.id, title: entry.title, artist: entry.artist, duration: entry.duration })}
+                  className={ABQ_Q}
+                  title="Add to Queue"
+                >
+                  Q
+                </button>
               </div>
             </div>
           ))

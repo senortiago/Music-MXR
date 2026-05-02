@@ -1,8 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import {
-  Search, Folder, FolderOpen, FileMusic, Film, Plus, ListPlus,
+  Search, Folder, FolderOpen, FileMusic, Film,
   ChevronRight, ChevronDown, FolderInput,
 } from "lucide-react";
+import type { LoadedTrack } from "@/components/DeckPlayer";
 
 interface FileNode {
   id: string;
@@ -90,6 +91,10 @@ const HARDCODED_TRACKS: TrackInfo[] = [
   { id: "t15", title: "Smooth", artist: "Santana ft Rob Thomas", duration: "4:59" },
 ];
 
+const ABQ_A = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
+const ABQ_B = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
+const ABQ_Q = "text-[9px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
+
 function getFileDuration(file: File): Promise<string> {
   return new Promise((resolve) => {
     const audio = new Audio();
@@ -158,16 +163,22 @@ async function buildTreeFromDirHandle(
 
 interface Props {
   onAddToQueue: (track: { id: string; title: string; artist: string; duration: string; url?: string }) => void;
+  onLoadToDeckA: (track: LoadedTrack) => void;
+  onLoadToDeckB: (track: LoadedTrack) => void;
 }
 
 function TreeNode({
   node,
   depth = 0,
   onAddToQueue,
+  onLoadToDeckA,
+  onLoadToDeckB,
 }: {
   node: FileNode;
   depth?: number;
   onAddToQueue: Props["onAddToQueue"];
+  onLoadToDeckA: Props["onLoadToDeckA"];
+  onLoadToDeckB: Props["onLoadToDeckB"];
 }) {
   const [open, setOpen] = useState(depth === 0);
 
@@ -193,7 +204,7 @@ function TreeNode({
         </button>
         {open &&
           node.children?.map((child) => (
-            <TreeNode key={child.id} node={child} depth={depth + 1} onAddToQueue={onAddToQueue} />
+            <TreeNode key={child.id} node={child} depth={depth + 1} onAddToQueue={onAddToQueue} onLoadToDeckA={onLoadToDeckA} onLoadToDeckB={onLoadToDeckB} />
           ))}
       </div>
     );
@@ -214,28 +225,18 @@ function TreeNode({
       {node.duration && (
         <span className="text-[9px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
       )}
-      {node.url && (
-        <button
-          onClick={() =>
-            onAddToQueue({
-              id: node.id,
-              title,
-              artist: "",
-              duration: node.duration ?? "--:--",
-              url: node.url,
-            })
-          }
-          title="Add to Queue"
-          className="flex items-center justify-center w-4 h-4 rounded bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
-        >
-          <ListPlus size={8} />
-        </button>
-      )}
+      <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, ...(node.url ? {} : {}) })} className={ABQ_A} title="Load to Deck A">A</button>
+        <button onClick={() => onLoadToDeckB({ title, artist: node.artist ?? "", duration: node.duration })} className={ABQ_B} title="Load to Deck B">B</button>
+        {node.url && (
+          <button onClick={() => onAddToQueue({ id: node.id, title, artist: node.artist ?? "", duration: node.duration ?? "--:--", url: node.url })} className={ABQ_Q} title="Add to Queue">Q</button>
+        )}
+      </div>
     </div>
   );
 }
 
-export default function FileSearch({ onAddToQueue }: Props) {
+export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB }: Props) {
   const [query, setQuery] = useState("");
   const [localTree, setLocalTree] = useState<FileNode[]>([]);
   const [localTracks, setLocalTracks] = useState<TrackInfo[]>([]);
@@ -349,7 +350,6 @@ export default function FileSearch({ onAddToQueue }: Props) {
           {loading ? "Loading…" : "Open Folder"}
         </button>
 
-        {/* Hidden fallback file input */}
         <input
           ref={fileInputRef}
           type="file"
@@ -379,7 +379,7 @@ export default function FileSearch({ onAddToQueue }: Props) {
           </div>
           <div className="p-1 max-h-48 overflow-y-auto">
             {fileTree.map((node) => (
-              <TreeNode key={node.id} node={node} depth={0} onAddToQueue={onAddToQueue} />
+              <TreeNode key={node.id} node={node} depth={0} onAddToQueue={onAddToQueue} onLoadToDeckA={onLoadToDeckA} onLoadToDeckB={onLoadToDeckB} />
             ))}
           </div>
         </div>
@@ -402,7 +402,7 @@ export default function FileSearch({ onAddToQueue }: Props) {
               results.map((track, i) => (
                 <div
                   key={track.id}
-                  className="flex items-center gap-2 px-2 py-1.5 hover:bg-secondary/50 border-b border-border/30 last:border-0 group transition-colors"
+                  className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-secondary/50 border-b border-border/30 last:border-0 group transition-colors"
                   data-testid={`result-track-${track.id}`}
                 >
                   <span className="text-[9px] font-mono text-muted-foreground/50 w-4 shrink-0">{i + 1}.</span>
@@ -413,21 +413,30 @@ export default function FileSearch({ onAddToQueue }: Props) {
                     </span>
                   </div>
                   <span className="text-[9px] font-mono text-muted-foreground shrink-0">{track.duration}</span>
-                  <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex gap-0.5 shrink-0">
                     <button
-                      data-testid={`btn-add-queue-${track.id}`}
-                      onClick={() => onAddToQueue(track)}
-                      title="Add to Queue"
-                      className="flex items-center justify-center w-5 h-5 rounded bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition-colors"
+                      data-testid={`btn-track-deck-a-${track.id}`}
+                      onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration })}
+                      className={ABQ_A}
+                      title="Load to Deck A"
                     >
-                      <ListPlus size={10} />
+                      A
                     </button>
                     <button
-                      data-testid={`btn-add-deck-${track.id}`}
-                      title="Load to Deck"
-                      className="flex items-center justify-center w-5 h-5 rounded bg-accent/20 border border-accent/40 text-accent hover:bg-accent/30 transition-colors"
+                      data-testid={`btn-track-deck-b-${track.id}`}
+                      onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration })}
+                      className={ABQ_B}
+                      title="Load to Deck B"
                     >
-                      <Plus size={10} />
+                      B
+                    </button>
+                    <button
+                      data-testid={`btn-track-queue-${track.id}`}
+                      onClick={() => onAddToQueue(track)}
+                      className={ABQ_Q}
+                      title="Add to Queue"
+                    >
+                      Q
                     </button>
                   </div>
                 </div>

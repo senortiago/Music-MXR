@@ -9,6 +9,13 @@ interface Track {
   durationSecs: number;
 }
 
+export interface LoadedTrack {
+  title: string;
+  artist: string;
+  album?: string;
+  duration?: string;
+}
+
 const DECK_A_TRACK: Track = {
   title: "Californication",
   artist: "Red Hot Chili Peppers",
@@ -28,9 +35,11 @@ const DECK_B_TRACK: Track = {
 interface DeckPlayerProps {
   autoMix: boolean;
   onAutoMixToggle: () => void;
+  deckALoaded?: LoadedTrack;
+  deckBLoaded?: LoadedTrack;
 }
 
-export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps) {
+export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deckBLoaded }: DeckPlayerProps) {
   const [deckAPlaying, setDeckAPlaying] = useState(true);
   const [deckAProgress, setDeckAProgress] = useState(42);
   const [deckBProgress] = useState(0);
@@ -41,6 +50,13 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps
   const [crossfader, setCrossfader] = useState(30);
   const animRef = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
+
+  const deckA = deckALoaded
+    ? { title: deckALoaded.title, artist: deckALoaded.artist, album: deckALoaded.album ?? "", duration: DECK_A_TRACK.duration }
+    : DECK_A_TRACK;
+  const deckB = deckBLoaded
+    ? { title: deckBLoaded.title, artist: deckBLoaded.artist, album: deckBLoaded.album ?? "", duration: deckBLoaded.duration ?? DECK_B_TRACK.duration }
+    : DECK_B_TRACK;
 
   useEffect(() => {
     if (!deckAPlaying) return;
@@ -94,15 +110,15 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[10px] font-bold tracking-widest text-primary uppercase">Deck A</span>
             <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded border border-primary/30 font-bold">
-              PLAYING NOW
+              {deckALoaded ? "LOADED" : "PLAYING NOW"}
             </span>
           </div>
 
           {/* Track info */}
           <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{DECK_A_TRACK.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{DECK_A_TRACK.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{DECK_A_TRACK.album}</div>
+            <div className="text-sm font-bold text-foreground truncate">{deckA.title}</div>
+            <div className="text-xs text-muted-foreground truncate">{deckA.artist}</div>
+            <div className="text-[10px] text-muted-foreground/60 truncate">{deckA.album}</div>
           </div>
 
           {/* Waveform */}
@@ -139,7 +155,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps
           <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
             <span>{formatTime(deckAElapsed)}</span>
             <span className="text-primary font-bold">{formatTime(deckATimeLeft)}</span>
-            <span>{DECK_A_TRACK.duration}</span>
+            <span>{deckA.duration}</span>
           </div>
 
           {/* Controls */}
@@ -216,20 +232,20 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[10px] font-bold tracking-widest text-accent uppercase">Deck B</span>
             <span className="text-[10px] bg-accent/20 text-accent px-1.5 py-0.5 rounded border border-accent/30 font-bold">
-              ON HOLD
+              {deckBLoaded ? "LOADED" : "ON HOLD"}
             </span>
           </div>
 
           {/* Track info */}
           <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{DECK_B_TRACK.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{DECK_B_TRACK.artist}</div>
-            <div className="text-[10px] text-muted-foreground/60 truncate">{DECK_B_TRACK.album}</div>
+            <div className="text-sm font-bold text-foreground truncate">{deckB.title}</div>
+            <div className="text-xs text-muted-foreground truncate">{deckB.artist}</div>
+            <div className="text-[10px] text-muted-foreground/60 truncate">{deckB.album}</div>
           </div>
 
           {/* Time Left (large) */}
           <div className="flex items-baseline gap-2 mb-2">
-            <span className="text-3xl font-mono font-bold text-accent">{DECK_B_TRACK.duration}</span>
+            <span className="text-3xl font-mono font-bold text-accent">{deckB.duration}</span>
             <span className="text-[10px] text-muted-foreground">time left</span>
           </div>
 
@@ -255,8 +271,8 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle }: DeckPlayerProps
           {/* Time */}
           <div className="flex justify-between text-[10px] font-mono text-muted-foreground mb-2">
             <span>0:00</span>
-            <span className="text-accent font-bold">{DECK_B_TRACK.duration}</span>
-            <span>{DECK_B_TRACK.duration}</span>
+            <span className="text-accent font-bold">{deckB.duration}</span>
+            <span>{deckB.duration}</span>
           </div>
 
           {/* Controls */}

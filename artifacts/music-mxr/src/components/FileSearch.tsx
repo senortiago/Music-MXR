@@ -226,8 +226,8 @@ function TreeNode({
         <span className="text-[9px] font-mono text-muted-foreground/60 shrink-0">{node.duration}</span>
       )}
       <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, ...(node.url ? {} : {}) })} className={ABQ_A} title="Load to Deck A">A</button>
-        <button onClick={() => onLoadToDeckB({ title, artist: node.artist ?? "", duration: node.duration })} className={ABQ_B} title="Load to Deck B">B</button>
+        <button onClick={() => onLoadToDeckA({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_A} title="Load to Deck A">A</button>
+        <button onClick={() => onLoadToDeckB({ title, artist: node.artist ?? "", duration: node.duration, url: node.url })} className={ABQ_B} title="Load to Deck B">B</button>
         {node.url && (
           <button onClick={() => onAddToQueue({ id: node.id, title, artist: node.artist ?? "", duration: node.duration ?? "--:--", url: node.url })} className={ABQ_Q} title="Add to Queue">Q</button>
         )}
@@ -416,7 +416,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                   <div className="flex gap-0.5 shrink-0">
                     <button
                       data-testid={`btn-track-deck-a-${track.id}`}
-                      onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration })}
+                      onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
                       className={ABQ_A}
                       title="Load to Deck A"
                     >
@@ -424,7 +424,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                     </button>
                     <button
                       data-testid={`btn-track-deck-b-${track.id}`}
-                      onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration })}
+                      onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
                       className={ABQ_B}
                       title="Load to Deck B"
                     >

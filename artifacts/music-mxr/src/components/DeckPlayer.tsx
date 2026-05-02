@@ -18,6 +18,7 @@ interface DeckState {
   speed: number;
   track: TrackInfo | null;
   hasFile: boolean;
+  hasMeta: boolean;
 }
 
 export interface LoadedTrack {
@@ -25,6 +26,7 @@ export interface LoadedTrack {
   artist: string;
   album?: string;
   duration?: string;
+  url?: string;
 }
 
 interface DeckPlayerProps {
@@ -125,6 +127,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     speed: 100,
     track: DEFAULT_A,
     hasFile: false,
+    hasMeta: false,
   });
 
   const [deckB, setDeckB] = useState<DeckState>({
@@ -136,39 +139,10 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     speed: 100,
     track: DEFAULT_B,
     hasFile: false,
+    hasMeta: false,
   });
 
   const [crossfader, setCrossfader] = useState(50);
-
-  useEffect(() => {
-    if (deckALoaded && !deckA.hasFile) {
-      setDeckA((p) => ({
-        ...p,
-        track: {
-          title: deckALoaded.title,
-          artist: deckALoaded.artist,
-          album: deckALoaded.album ?? "",
-          duration: deckALoaded.duration ?? "0:00",
-          durationSecs: 0,
-        },
-      }));
-    }
-  }, [deckALoaded]);
-
-  useEffect(() => {
-    if (deckBLoaded && !deckB.hasFile) {
-      setDeckB((p) => ({
-        ...p,
-        track: {
-          title: deckBLoaded.title,
-          artist: deckBLoaded.artist,
-          album: deckBLoaded.album ?? "",
-          duration: deckBLoaded.duration ?? "0:00",
-          durationSecs: 0,
-        },
-      }));
-    }
-  }, [deckBLoaded]);
 
   const getOrCreateContext = useCallback(() => {
     if (!audioCtxRef.current) {
@@ -202,6 +176,64 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
       sourceBRef.current = src;
     }
   }, [getOrCreateContext]);
+
+  useEffect(() => {
+    if (!deckALoaded) return;
+    const trackInfo: TrackInfo = {
+      title: deckALoaded.title,
+      artist: deckALoaded.artist,
+      album: deckALoaded.album ?? "",
+      duration: deckALoaded.duration ?? "0:00",
+      durationSecs: 0,
+    };
+    if (deckALoaded.url) {
+      const el = audioARef.current;
+      el.pause();
+      el.src = deckALoaded.url;
+      el.load();
+      setupDeckAGraph();
+      setDeckA((p) => ({
+        ...p,
+        track: trackInfo,
+        playing: false,
+        progress: 0,
+        currentTime: 0,
+        hasFile: true,
+        hasMeta: true,
+      }));
+    } else {
+      setDeckA((p) => ({ ...p, track: trackInfo, hasMeta: true }));
+    }
+  }, [deckALoaded, setupDeckAGraph]);
+
+  useEffect(() => {
+    if (!deckBLoaded) return;
+    const trackInfo: TrackInfo = {
+      title: deckBLoaded.title,
+      artist: deckBLoaded.artist,
+      album: deckBLoaded.album ?? "",
+      duration: deckBLoaded.duration ?? "0:00",
+      durationSecs: 0,
+    };
+    if (deckBLoaded.url) {
+      const el = audioBRef.current;
+      el.pause();
+      el.src = deckBLoaded.url;
+      el.load();
+      setupDeckBGraph();
+      setDeckB((p) => ({
+        ...p,
+        track: trackInfo,
+        playing: false,
+        progress: 0,
+        currentTime: 0,
+        hasFile: true,
+        hasMeta: true,
+      }));
+    } else {
+      setDeckB((p) => ({ ...p, track: trackInfo, hasMeta: true }));
+    }
+  }, [deckBLoaded, setupDeckBGraph]);
 
   const applyGains = useCallback((volA: number, volB: number, xfade: number) => {
     const xA = Math.cos((xfade / 100) * (Math.PI / 2));
@@ -438,7 +470,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                   ? "bg-primary/20 text-primary border-primary/30"
                   : "bg-secondary text-muted-foreground border-border"
               }`}>
-                {deckA.playing ? "PLAYING" : deckA.hasFile ? "PAUSED" : "EMPTY"}
+                {deckA.playing ? "PLAYING" : deckA.hasFile ? "PAUSED" : deckA.hasMeta ? "CUED" : "EMPTY"}
               </span>
             </div>
           </div>
@@ -576,7 +608,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                   ? "bg-accent/20 text-accent border-accent/30"
                   : "bg-secondary text-muted-foreground border-border"
               }`}>
-                {deckB.playing ? "PLAYING" : deckB.hasFile ? "PAUSED" : "EMPTY"}
+                {deckB.playing ? "PLAYING" : deckB.hasFile ? "PAUSED" : deckB.hasMeta ? "CUED" : "EMPTY"}
               </span>
             </div>
           </div>

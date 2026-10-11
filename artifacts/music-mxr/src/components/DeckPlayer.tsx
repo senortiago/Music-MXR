@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Pause, Square, SkipForward, Volume2, Gauge, Shuffle, FolderOpen } from "lucide-react";
 import { audioEngine } from "@/lib/audioEngine";
 import { extractAudioMetadata, formatDeckDisplay } from "@/lib/audioMetadata";
+import { saveAudioBlob, getAudioBlob } from "@/lib/trackStorage";
 
 export interface TrackInfo {
   title: string;
@@ -276,6 +277,20 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
       }));
     } else {
       setDeckA((p) => ({ ...p, track: trackInfo, hasMeta: true }));
+      // Attempt to restore audio blob from IndexedDB if available
+      getAudioBlob("deck-a-current").then((blob) => {
+        if (blob) {
+          if (blobUrlARef.current) URL.revokeObjectURL(blobUrlARef.current);
+          const url = URL.createObjectURL(blob);
+          blobUrlARef.current = url;
+          const el = audioARef.current;
+          el.pause();
+          el.src = url;
+          el.load();
+          setupDeckAGraph();
+          setDeckA((p) => ({ ...p, hasFile: true }));
+        }
+      });
     }
   }, [deckALoaded, setupDeckAGraph]);
 
@@ -311,6 +326,20 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
       }));
     } else {
       setDeckB((p) => ({ ...p, track: trackInfo, hasMeta: true }));
+      // Attempt to restore audio blob from IndexedDB if available
+      getAudioBlob("deck-b-current").then((blob) => {
+        if (blob) {
+          if (blobUrlBRef.current) URL.revokeObjectURL(blobUrlBRef.current);
+          const url = URL.createObjectURL(blob);
+          blobUrlBRef.current = url;
+          const el = audioBRef.current;
+          el.pause();
+          el.src = url;
+          el.load();
+          setupDeckBGraph();
+          setDeckB((p) => ({ ...p, hasFile: true }));
+        }
+      });
     }
   }, [deckBLoaded, setupDeckBGraph]);
 
@@ -451,9 +480,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     };
   }, []);
 
-  const handleLoadA = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadAudioFileA = async (file: File) => {
     if (blobUrlARef.current) URL.revokeObjectURL(blobUrlARef.current);
     const url = URL.createObjectURL(file);
     blobUrlARef.current = url;
@@ -465,13 +492,35 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     applyGains(deckA.volume, deckB.volume, crossfader);
     setCuePointA(0);
     const info = await buildTrackInfo(file, el);
+    saveAudioBlob("deck-a-current", file.name, file);
     setDeckA((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
+  };
+
+  const handlePickFileA = async () => {
+    if ("showOpenFilePicker" in window) {
+      try {
+        const [handle] = await (window as any).showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "Audio Files", accept: { "audio/*": [".mp3", ".mp4", ".wav", ".m4a", ".ogg"] } }],
+        });
+        if (handle) {
+          const file = await handle.getFile();
+          await loadAudioFileA(file);
+        }
+      } catch {}
+    } else {
+      fileARef.current?.click();
+    }
+  };
+
+  const handleLoadA = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await loadAudioFileA(file);
     if (fileARef.current) fileARef.current.value = "";
   };
 
-  const handleLoadB = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadAudioFileB = async (file: File) => {
     if (blobUrlBRef.current) URL.revokeObjectURL(blobUrlBRef.current);
     const url = URL.createObjectURL(file);
     blobUrlBRef.current = url;
@@ -483,7 +532,31 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     applyGains(deckA.volume, deckB.volume, crossfader);
     setCuePointB(0);
     const info = await buildTrackInfo(file, el);
+    saveAudioBlob("deck-b-current", file.name, file);
     setDeckB((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
+  };
+
+  const handlePickFileB = async () => {
+    if ("showOpenFilePicker" in window) {
+      try {
+        const [handle] = await (window as any).showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "Audio Files", accept: { "audio/*": [".mp3", ".mp4", ".wav", ".m4a", ".ogg"] } }],
+        });
+        if (handle) {
+          const file = await handle.getFile();
+          await loadAudioFileB(file);
+        }
+      } catch {}
+    } else {
+      fileBRef.current?.click();
+    }
+  };
+
+  const handleLoadB = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await loadAudioFileB(file);
     if (fileBRef.current) fileBRef.current.value = "";
   };
 
@@ -745,7 +818,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <div className="flex items-center gap-1">
               <button
                 data-testid="btn-deck-a-load"
-                onClick={() => fileARef.current?.click()}
+                onClick={handlePickFileA}
                 className="flex items-center gap-1 text-[11px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-primary/50 hover:text-primary transition-all"
               >
                 <FolderOpen size={9} />
@@ -762,16 +835,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           </div>
 
           {/* Deck A Track Information */}
-          <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
+          <div className="mb-2 bg-secondary/30 rounded px-2 py-1.5 border border-border/40">
             <div className="flex items-center justify-between gap-2">
               <div
-                className="text-sm font-bold text-foreground truncate leading-snug flex-1"
+                className="text-sm font-bold text-foreground truncate leading-tight flex-1"
                 title={formatDeckDisplay(trackA)}
               >
                 {formatDeckDisplay(trackA)}
               </div>
               {/* BPM badge on the right side with SYNC button placed directly below */}
-              <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex flex-col items-end gap-0.5 shrink-0">
                 <div className="flex items-center gap-1 bg-background/90 px-1.5 py-0.5 rounded border border-primary/30 shadow-xs">
                   <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
                   <span className="text-xs font-mono font-black text-primary">
@@ -791,7 +864,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             </div>
 
             {/* Combined Single Line: Album, Year, Genre */}
-            <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
+            <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
               <span className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.2 rounded border border-border/40">
                 ALBUM
               </span>
@@ -967,7 +1040,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <div className="flex items-center gap-1">
               <button
                 data-testid="btn-deck-b-load"
-                onClick={() => fileBRef.current?.click()}
+                onClick={handlePickFileB}
                 className="flex items-center gap-1 text-[11px] bg-secondary border border-border text-muted-foreground px-1.5 py-0.5 rounded hover:border-accent/50 hover:text-accent transition-all"
               >
                 <FolderOpen size={9} />
@@ -984,16 +1057,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           </div>
 
           {/* Deck B Track Information */}
-          <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
+          <div className="mb-2 bg-secondary/30 rounded px-2 py-1.5 border border-border/40">
             <div className="flex items-center justify-between gap-2">
               <div
-                className="text-sm font-bold text-foreground truncate leading-snug flex-1"
+                className="text-sm font-bold text-foreground truncate leading-tight flex-1"
                 title={formatDeckDisplay(trackB)}
               >
                 {formatDeckDisplay(trackB)}
               </div>
               {/* BPM badge on the right side with SYNC button placed directly below */}
-              <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex flex-col items-end gap-0.5 shrink-0">
                 <div className="flex items-center gap-1 bg-background/90 px-1.5 py-0.5 rounded border border-accent/30 shadow-xs">
                   <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
                   <span className="text-xs font-mono font-black text-accent">
@@ -1013,7 +1086,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             </div>
 
             {/* Combined Single Line: Album, Year, Genre */}
-            <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
+            <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
               <span className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.2 rounded border border-border/40">
                 ALBUM
               </span>

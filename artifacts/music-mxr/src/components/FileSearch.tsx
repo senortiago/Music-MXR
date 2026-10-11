@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import {
   Search, Folder, FolderOpen, FileMusic, Film,
   ChevronRight, ChevronDown, FolderInput, X, CheckSquare, Square, Trash2,
-  ArrowUp, ArrowDown,
+  ArrowUp, ArrowDown, FileUp, Plus,
 } from "lucide-react";
 
 declare module "react" {
@@ -13,6 +13,7 @@ declare module "react" {
 }
 import type { LoadedTrack } from "@/components/DeckPlayer";
 import { extractAudioMetadata } from "@/lib/audioMetadata";
+import { saveAudioBlob, getAudioBlob, removeAudioBlob } from "@/lib/trackStorage";
 
 interface FileNode {
   id: string;
@@ -184,6 +185,7 @@ async function buildTreeFromFiles(
     const url = URL.createObjectURL(file);
     const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
     const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    saveAudioBlob(id, file.name, file);
     const meta = await extractAudioMetadata(file);
     const parts = file.webkitRelativePath
       ? file.webkitRelativePath.split("/")
@@ -259,6 +261,7 @@ async function buildTreeFromDirHandle(
       const url = URL.createObjectURL(file);
       const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      saveAudioBlob(id, file.name, file);
       const meta = await extractAudioMetadata(file);
       const title = meta.title || fileNameToTitle(file.name);
       const artist = meta.artist || handle.name;
@@ -461,7 +464,6 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
 
   useEffect(() => {
     try {
-      // Strip blob URLs before saving to localStorage because object URLs expire on refresh
       const cleanTree = JSON.parse(JSON.stringify(tree, (key, value) => (key === "url" ? undefined : value)));
       localStorage.setItem(TREE_STORAGE_KEY, JSON.stringify(cleanTree));
     } catch {}
@@ -473,6 +475,45 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
       localStorage.setItem(TRACKS_STORAGE_KEY, JSON.stringify(cleanTracks));
     } catch {}
   }, [tracks]);
+
+  // On mount: Rehydrate blob URLs from IndexedDB for any tracks that lost their URL on refresh
+  useEffect(() => {
+    let active = true;
+    const rehydrate = async () => {
+      const tracksNeedingUrl = tracks.filter((t) => !t.url && t.id.startsWith("local-"));
+      if (tracksNeedingUrl.length === 0) return;
+
+      const urlMap = new Map<string, string>();
+      for (const t of tracksNeedingUrl) {
+        const blob = await getAudioBlob(t.id);
+        if (blob && active) {
+          const url = URL.createObjectURL(blob);
+          urlMap.set(t.id, url);
+          objectUrlsRef.current.push(url);
+        }
+      }
+
+      if (urlMap.size > 0 && active) {
+        setTracks((prev) =>
+          prev.map((t) => (urlMap.has(t.id) ? { ...t, url: urlMap.get(t.id) } : t))
+        );
+        setTree((prev) => {
+          function restoreNodeUrls(nodes: FileNode[]): FileNode[] {
+            return nodes.map((n) => {
+              const url = urlMap.get(n.id) ?? n.url;
+              const children = n.children ? restoreNodeUrls(n.children) : undefined;
+              return { ...n, url, children };
+            });
+          }
+          return restoreNodeUrls(prev);
+        });
+      }
+    };
+    rehydrate();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -514,6 +555,8 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
   const removeNode = useCallback((id: string) => {
     setTree((prev) => {
       const { nodes: newNodes, removedIds } = removeNodeFromTree(prev, id);
+      removedIds.forEach((rid) => removeAudioBlob(rid));
+      removeAudioBlob(id);
       setTracks((t) => t.filter((track) => !removedIds.includes(track.id)));
       setSelectedIds((sel) => {
         const next = new Set(sel);
@@ -535,6 +578,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
         current = nodes;
         allRemovedIds.push(...removedIds);
       });
+      allRemovedIds.forEach((rid) => removeAudioBlob(rid));
       setTracks((t) => t.filter((track) => !allRemovedIds.includes(track.id)));
       setSelectedIds(new Set());
       return current;
@@ -568,6 +612,7 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
         current = nodes;
         allRemovedIds.push(...removedIds, id);
       });
+      allRemovedIds.forEach((rid) => removeAudioBlob(rid));
       setTracks((t) => t.filter((track) => !allRemovedIds.includes(track.id)));
       return current;
     });
@@ -598,9 +643,40 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
       const url = URL.createObjectURL(file);
       const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const title = fileNameToTitle(file.name);
-      newTracks.push({ id, title, artist: "Local File", duration, url });
-      newNodes.push({ id, name: file.name, type: ext, duration, url, artist: "Local File" });
+      saveAudioBlob(id, file.name, file);
+      const meta = await extractAudioMetadata(file);
+      const title = meta.title || fileNameToTitle(file.name);
+      const artist = meta.artist || "Local File";
+      const album = meta.album;
+      const year = meta.year;
+      const genre = meta.genre;
+      const trackNumber = meta.trackNumber;
+
+      newTracks.push({
+        id,
+        title,
+        artist,
+        album,
+        year,
+        genre,
+        trackNumber,
+        filename: file.name,
+        duration,
+        url,
+      });
+      newNodes.push({
+        id,
+        name: file.name,
+        type: ext,
+        duration,
+        url,
+        title,
+        artist,
+        album,
+        year,
+        genre,
+        trackNumber,
+      });
     }
     newTracks.forEach((t) => { if (t.url) objectUrlsRef.current.push(t.url); });
     setTracks((prev) => [...prev, ...newTracks]);
@@ -623,6 +699,26 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
     setTree((prev) => [...prev, node]);
     setTracks((prev) => [...prev, ...newTracks]);
   }, []);
+
+  const chooseFiles = useCallback(async () => {
+    if ("showOpenFilePicker" in window) {
+      try {
+        const handles = await (window as any).showOpenFilePicker({
+          multiple: true,
+          types: [{ description: "Audio Files", accept: { "audio/*": [".mp3", ".mp4", ".wav", ".m4a", ".ogg"] } }],
+        });
+        if (handles && handles.length > 0) {
+          const files: File[] = [];
+          for (const h of handles) {
+            files.push(await h.getFile());
+          }
+          await processFiles(files);
+        }
+      } catch {}
+    } else {
+      fileInputRef.current?.click();
+    }
+  }, [processFiles]);
 
   const chooseFolder = useCallback(async () => {
     if ("showDirectoryPicker" in window) {
@@ -659,6 +755,17 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
             </span>
           )}
         </div>
+
+        <button
+          data-testid="btn-open-files"
+          onClick={chooseFiles}
+          disabled={loading}
+          title="Add audio files (.mp3, .mp4, etc.) without browser upload warnings"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-primary/50 bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[12px] font-medium disabled:opacity-50 shrink-0"
+        >
+          <FileUp size={12} />
+          <span>Add Files</span>
+        </button>
 
         <button
           data-testid="btn-open-folder"

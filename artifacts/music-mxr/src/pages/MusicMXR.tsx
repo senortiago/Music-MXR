@@ -160,7 +160,7 @@ function ThemePicker() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 z-[100] bg-card border border-border rounded shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[130px]">
+        <div className="absolute right-0 bottom-full mb-1.5 z-[100] bg-card border border-border rounded shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[130px]">
           {THEMES.map((t) => (
             <button
               key={t.id}
@@ -448,10 +448,9 @@ export default function MusicMXR() {
           </div>
         </div>
 
-        {/* Center: Stereo Master VU Meter & Theme */}
-        <div className="flex items-center gap-5">
+        {/* Center: Stereo Master VU Meter (Centered) */}
+        <div className="flex items-center justify-center flex-1 mx-4">
           <MasterVuMeter />
-          <ThemePicker />
         </div>
 
         {/* Right Status */}
@@ -484,13 +483,16 @@ export default function MusicMXR() {
         </DndContext>
       </div>
 
-      {/* Status Bar */}
-      <div className="flex items-center justify-between px-4 py-1.5 bg-card/90 border-t border-border/80 text-[11px] font-mono text-muted-foreground/75 shrink-0">
+      {/* Status Bar / Footer with Theme Picker */}
+      <div className="flex items-center justify-between px-4 py-1.5 bg-card/90 border-t border-border/80 text-[11px] font-mono text-muted-foreground/75 shrink-0 relative z-50">
         <div className="flex items-center gap-2">
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary/60" />
           <span>Local MP3 / MP4 support • Auto-mix with crossfade • 10-Band Hardware EQ • Live Streamer</span>
         </div>
-        <span className="text-muted-foreground/45">Drag handle to reorder panels • Drag bottom bar to resize height</span>
+        <div className="flex items-center gap-4">
+          <span className="text-muted-foreground/45 hidden sm:inline">Drag handle to reorder • Drag bottom edge to resize</span>
+          <ThemePicker />
+        </div>
       </div>
     </div>
   );

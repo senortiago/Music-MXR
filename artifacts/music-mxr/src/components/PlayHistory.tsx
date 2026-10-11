@@ -6,16 +6,21 @@ interface HistoryEntry {
   id: string;
   title: string;
   artist: string;
+  album?: string;
+  year?: string;
+  genre?: string;
+  trackNumber?: string;
+  filename?: string;
   duration: string;
   playedAt: string;
 }
 
 const INITIAL_HISTORY: HistoryEntry[] = [
-  { id: "h1", title: "Smooth", artist: "Santana ft Rob Thomas", duration: "4:59", playedAt: "22:14" },
-  { id: "h2", title: "One More Time", artist: "Daft Punk", duration: "5:20", playedAt: "22:08" },
-  { id: "h3", title: "Under the Bridge", artist: "Red Hot Chili Peppers", duration: "4:24", playedAt: "22:03" },
-  { id: "h4", title: "Dounia", artist: "Tassé Ménorat", duration: "4:52", playedAt: "21:58" },
-  { id: "h5", title: "AZAFES – BS", artist: "AZAFES", duration: "6:16", playedAt: "21:51" },
+  { id: "h1", title: "Smooth", artist: "Santana ft. Rob Thomas", album: "Supernatural", year: "1999", genre: "Latin Rock", trackNumber: "5", filename: "05. Santana - Smooth.mp3", duration: "4:59", playedAt: "22:14" },
+  { id: "h2", title: "One More Time", artist: "Daft Punk", album: "Discovery", year: "2001", genre: "French House", trackNumber: "1", filename: "01. Daft Punk - One More Time.mp3", duration: "5:20", playedAt: "22:08" },
+  { id: "h3", title: "Under the Bridge", artist: "Red Hot Chili Peppers", album: "Blood Sugar Sex Magik", year: "1991", genre: "Alternative Rock", trackNumber: "11", filename: "11. Red Hot Chili Peppers - Under the Bridge.mp3", duration: "4:24", playedAt: "22:03" },
+  { id: "h4", title: "Dounia", artist: "Tassé Ménorat", album: "African Waves", year: "2018", genre: "Afrobeat", trackNumber: "2", filename: "02. Tassé Ménorat - Dounia.mp3", duration: "4:52", playedAt: "21:58" },
+  { id: "h5", title: "AZAFES – BS", artist: "AZAFES", album: "Underground Sessions", year: "2022", genre: "R&B", trackNumber: "2", filename: "02. AZAFES - BS.mp3", duration: "6:16", playedAt: "21:51" },
 ];
 
 interface Props {
@@ -79,7 +84,16 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
               <div className="flex gap-0.5 shrink-0">
                 <button
                   data-testid={`btn-history-deck-a-${entry.id}`}
-                  onClick={() => onLoadToDeckA({ title: entry.title, artist: entry.artist, duration: entry.duration })}
+                  onClick={() => onLoadToDeckA({
+                    title: entry.title,
+                    artist: entry.artist,
+                    album: entry.album,
+                    year: entry.year,
+                    genre: entry.genre,
+                    trackNumber: entry.trackNumber,
+                    filename: entry.filename,
+                    duration: entry.duration,
+                  })}
                   className={ABQ_A}
                   title="Load to Deck A"
                 >
@@ -87,7 +101,16 @@ export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue
                 </button>
                 <button
                   data-testid={`btn-history-deck-b-${entry.id}`}
-                  onClick={() => onLoadToDeckB({ title: entry.title, artist: entry.artist, duration: entry.duration })}
+                  onClick={() => onLoadToDeckB({
+                    title: entry.title,
+                    artist: entry.artist,
+                    album: entry.album,
+                    year: entry.year,
+                    genre: entry.genre,
+                    trackNumber: entry.trackNumber,
+                    filename: entry.filename,
+                    duration: entry.duration,
+                  })}
                   className={ABQ_B}
                   title="Load to Deck B"
                 >

@@ -58,12 +58,12 @@ export default function StreamerPanel() {
     : `${host}:${port}/${streamId}`;
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3 h-full">
+    <div className="bg-card/95 border border-border/80 rounded-lg p-3 h-full shadow-sm dj-panel-card">
       {/* Header */}
-      <div className="flex items-center justify-between mb-2.5">
+      <div className="flex items-center justify-between mb-2.5 pb-1.5 border-b border-border/40">
         <div className="flex items-center gap-2">
-          <Radio size={14} className={onAir ? "text-destructive" : "text-muted-foreground"} />
-          <h3 className="text-[12px] font-bold tracking-widest text-muted-foreground uppercase">Streamer</h3>
+          <Radio size={14} className={onAir ? "text-destructive" : "text-primary"} />
+          <h3 className="text-[12px] font-bold tracking-widest text-primary uppercase font-mono">Broadcaster</h3>
         </div>
         {onAir && (
           <div className="flex items-center gap-1.5">

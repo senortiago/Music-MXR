@@ -1,10 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Pause, Square, SkipForward, Volume2, Gauge, Shuffle, FolderOpen } from "lucide-react";
+import { audioEngine } from "@/lib/audioEngine";
+import { extractAudioMetadata, formatDeckDisplay } from "@/lib/audioMetadata";
 
-interface TrackInfo {
+export interface TrackInfo {
   title: string;
   artist: string;
   album: string;
+  year?: string;
+  genre?: string;
+  trackNumber?: string;
+  filename?: string;
   duration: string;
   durationSecs: number;
 }
@@ -25,7 +31,12 @@ export interface LoadedTrack {
   title: string;
   artist: string;
   album?: string;
+  year?: string;
+  genre?: string;
+  trackNumber?: string;
+  filename?: string;
   duration?: string;
+  durationSecs?: number;
   url?: string;
 }
 
@@ -39,7 +50,9 @@ interface DeckPlayerProps {
 const DEFAULT_A: TrackInfo = {
   title: "No Track Loaded",
   artist: "—",
-  album: "Load an audio file to begin",
+  album: "—",
+  year: "—",
+  genre: "—",
   duration: "0:00",
   durationSecs: 0,
 };
@@ -47,7 +60,9 @@ const DEFAULT_A: TrackInfo = {
 const DEFAULT_B: TrackInfo = {
   title: "No Track Loaded",
   artist: "—",
-  album: "Load an audio file to begin",
+  album: "—",
+  year: "—",
+  genre: "—",
   duration: "0:00",
   durationSecs: 0,
 };
@@ -59,11 +74,17 @@ const formatTime = (secs: number) => {
   return `${m}:${s.toString().padStart(2, "0")}`;
 };
 
-function drawSpectrum(canvas: HTMLCanvasElement, data: Uint8Array, color: string) {
+function drawSpectrum(
+  canvas: HTMLCanvasElement,
+  data: Uint8Array,
+  color: string,
+  cuePct?: number
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
+
   const barCount = data.length;
   const barW = width / barCount - 0.5;
   for (let i = 0; i < barCount; i++) {
@@ -71,49 +92,58 @@ function drawSpectrum(canvas: HTMLCanvasElement, data: Uint8Array, color: string
     ctx.fillStyle = color;
     ctx.fillRect(i * (barW + 0.5), height - barH, barW, barH);
   }
+
+  // Draw orange CUE marker on waveform
+  if (cuePct !== undefined && cuePct >= 0 && cuePct <= 1) {
+    const cueX = Math.round(cuePct * width);
+    ctx.strokeStyle = "#f59e0b"; // amber-500 / orange
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cueX, 0);
+    ctx.lineTo(cueX, height);
+    ctx.stroke();
+
+    // Top triangle flag for CUE
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(cueX - 4, 0);
+    ctx.lineTo(cueX + 4, 0);
+    ctx.lineTo(cueX, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
-const METADATA_TIMEOUT_MS = 5000;
+async function buildTrackInfo(file: File, audioEl: HTMLAudioElement): Promise<TrackInfo> {
+  const meta = await extractAudioMetadata(file);
 
-function buildTrackInfo(file: File, audioEl: HTMLAudioElement): Promise<TrackInfo> {
-  return new Promise((resolve) => {
-    const title = file.name.replace(/\.[^/.]+$/, "");
-    const fallback: TrackInfo = {
-      title,
-      artist: "Local File",
-      album: file.type || "Audio",
-      duration: "?:??",
-      durationSecs: 0,
-    };
-
-    const cleanup = () => {
-      audioEl.removeEventListener("loadedmetadata", onMeta);
-      audioEl.removeEventListener("error", onError);
-      clearTimeout(timer);
-    };
-
+  const durSecs = await new Promise<number>((resolve) => {
+    if (isFinite(audioEl.duration) && audioEl.duration > 0) {
+      resolve(Math.floor(audioEl.duration));
+      return;
+    }
     const onMeta = () => {
-      cleanup();
-      const dur = audioEl.duration;
-      const durSecs = isFinite(dur) ? Math.floor(dur) : 0;
-      resolve({ ...fallback, duration: formatTime(durSecs), durationSecs: durSecs });
+      audioEl.removeEventListener("loadedmetadata", onMeta);
+      resolve(isFinite(audioEl.duration) ? Math.floor(audioEl.duration) : 0);
     };
-
-    const onError = () => {
-      cleanup();
-      console.warn("[DeckPlayer] Failed to load audio metadata for:", file.name);
-      resolve(fallback);
-    };
-
-    const timer = setTimeout(() => {
-      cleanup();
-      console.warn("[DeckPlayer] Metadata load timed out for:", file.name);
-      resolve(fallback);
-    }, METADATA_TIMEOUT_MS);
-
     audioEl.addEventListener("loadedmetadata", onMeta);
-    audioEl.addEventListener("error", onError);
+    setTimeout(() => {
+      audioEl.removeEventListener("loadedmetadata", onMeta);
+      resolve(0);
+    }, 4000);
   });
+
+  return {
+    title: meta.title || file.name.replace(/\.[^/.]+$/, ""),
+    artist: meta.artist || "—",
+    album: meta.album || "—",
+    year: meta.year || "—",
+    genre: meta.genre || "—",
+    trackNumber: meta.trackNumber,
+    filename: file.name,
+    duration: formatTime(durSecs),
+    durationSecs: durSecs,
+  };
 }
 
 export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deckBLoaded }: DeckPlayerProps) {
@@ -121,7 +151,6 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   const audioBRef = useRef<HTMLAudioElement>(new Audio());
   const fileARef = useRef<HTMLInputElement>(null);
   const fileBRef = useRef<HTMLInputElement>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const gainARef = useRef<GainNode | null>(null);
   const gainBRef = useRef<GainNode | null>(null);
   const sourceARef = useRef<MediaElementAudioSourceNode | null>(null);
@@ -133,13 +162,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   const canvasBRef = useRef<HTMLCanvasElement>(null);
   const analyserARef = useRef<AnalyserNode | null>(null);
   const analyserBRef = useRef<AnalyserNode | null>(null);
-  const freqDataARef = useRef<Uint8Array | null>(null);
-  const freqDataBRef = useRef<Uint8Array | null>(null);
+  const freqDataARef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const freqDataBRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const autoMixRef = useRef(false);
   const autoMixTriggeredRef = useRef(false);
-  const volumeARef = useRef(85);
-  const volumeBRef = useRef(75);
-  const crossfaderRef = useRef(50);
+
+  // CUE State
+  const [cuePointA, setCuePointA] = useState(0);
+  const [cuePointB, setCuePointB] = useState(0);
+  const isCueHoldingARef = useRef(false);
+  const isCueHoldingBRef = useRef(false);
 
   const [deckA, setDeckA] = useState<DeckState>({
     playing: false,
@@ -167,62 +199,57 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
   const [crossfader, setCrossfader] = useState(50);
 
-  useEffect(() => { autoMixRef.current = autoMix; if (!autoMix) autoMixTriggeredRef.current = false; }, [autoMix]);
-  useEffect(() => { volumeARef.current = deckA.volume; }, [deckA.volume]);
-  useEffect(() => { volumeBRef.current = deckB.volume; }, [deckB.volume]);
-  useEffect(() => { crossfaderRef.current = crossfader; }, [crossfader]);
-
-  const getOrCreateContext = useCallback(() => {
-    if (!audioCtxRef.current) {
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
-      ctx.resume().catch(() => {});
-    }
-    return audioCtxRef.current;
-  }, []);
+  autoMixRef.current = autoMix;
 
   const setupDeckAGraph = useCallback(() => {
-    const ctx = getOrCreateContext();
+    const ctx = audioEngine.getContext();
     if (!sourceARef.current) {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 128;
       analyserARef.current = analyser;
       freqDataARef.current = new Uint8Array(analyser.frequencyBinCount);
       const gain = ctx.createGain();
-      gain.connect(ctx.destination);
+      // Connect deck gain into shared AudioEngine master EQ chain!
+      gain.connect(audioEngine.getMasterInput());
       gainARef.current = gain;
       const src = ctx.createMediaElementSource(audioARef.current);
       src.connect(analyser);
       analyser.connect(gain);
       sourceARef.current = src;
     }
-  }, [getOrCreateContext]);
+  }, []);
 
   const setupDeckBGraph = useCallback(() => {
-    const ctx = getOrCreateContext();
+    const ctx = audioEngine.getContext();
     if (!sourceBRef.current) {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 128;
       analyserBRef.current = analyser;
       freqDataBRef.current = new Uint8Array(analyser.frequencyBinCount);
       const gain = ctx.createGain();
-      gain.connect(ctx.destination);
+      // Connect deck gain into shared AudioEngine master EQ chain!
+      gain.connect(audioEngine.getMasterInput());
       gainBRef.current = gain;
       const src = ctx.createMediaElementSource(audioBRef.current);
       src.connect(analyser);
       analyser.connect(gain);
       sourceBRef.current = src;
     }
-  }, [getOrCreateContext]);
+  }, []);
 
   useEffect(() => {
     if (!deckALoaded) return;
+    setCuePointA(0);
     const trackInfo: TrackInfo = {
       title: deckALoaded.title,
       artist: deckALoaded.artist,
-      album: deckALoaded.album ?? "",
+      album: deckALoaded.album ?? "—",
+      year: deckALoaded.year ?? "—",
+      genre: deckALoaded.genre ?? "—",
+      trackNumber: deckALoaded.trackNumber,
+      filename: deckALoaded.filename,
       duration: deckALoaded.duration ?? "0:00",
-      durationSecs: 0,
+      durationSecs: deckALoaded.durationSecs ?? 0,
     };
     if (deckALoaded.url) {
       const el = audioARef.current;
@@ -246,12 +273,17 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
   useEffect(() => {
     if (!deckBLoaded) return;
+    setCuePointB(0);
     const trackInfo: TrackInfo = {
       title: deckBLoaded.title,
       artist: deckBLoaded.artist,
-      album: deckBLoaded.album ?? "",
+      album: deckBLoaded.album ?? "—",
+      year: deckBLoaded.year ?? "—",
+      genre: deckBLoaded.genre ?? "—",
+      trackNumber: deckBLoaded.trackNumber,
+      filename: deckBLoaded.filename,
       duration: deckBLoaded.duration ?? "0:00",
-      durationSecs: 0,
+      durationSecs: deckBLoaded.durationSecs ?? 0,
     };
     if (deckBLoaded.url) {
       const el = audioBRef.current;
@@ -292,71 +324,87 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     audioBRef.current.playbackRate = deckB.speed / 100;
   }, [deckB.speed]);
 
+  const durA = deckA.duration || deckA.track?.durationSecs || 0;
+  const durB = deckB.duration || deckB.track?.durationSecs || 0;
+
   const syncProgress = useCallback(() => {
     const elA = audioARef.current;
     const elB = audioBRef.current;
-    const durA = isFinite(elA.duration) ? elA.duration : 0;
-    const durB = isFinite(elB.duration) ? elB.duration : 0;
+    const currentDurA = isFinite(elA.duration) ? elA.duration : 0;
+    const currentDurB = isFinite(elB.duration) ? elB.duration : 0;
 
-    // Draw real-time spectrum for Deck A
+    // Draw real-time spectrum for Deck A with orange CUE marker
     if (analyserARef.current && freqDataARef.current && canvasARef.current) {
-      analyserARef.current.getByteFrequencyData(freqDataARef.current);
-      drawSpectrum(canvasARef.current, freqDataARef.current, "hsl(187 100% 45% / 0.85)");
+      analyserARef.current.getByteFrequencyData(freqDataARef.current as Uint8Array<ArrayBuffer>);
+      drawSpectrum(
+        canvasARef.current,
+        freqDataARef.current,
+        "hsl(187 100% 45% / 0.85)",
+        currentDurA > 0 ? cuePointA / currentDurA : 0
+      );
     }
-    // Draw real-time spectrum for Deck B
+    // Draw real-time spectrum for Deck B with orange CUE marker
     if (analyserBRef.current && freqDataBRef.current && canvasBRef.current) {
-      analyserBRef.current.getByteFrequencyData(freqDataBRef.current);
-      drawSpectrum(canvasBRef.current, freqDataBRef.current, "hsl(45 100% 52% / 0.85)");
+      analyserBRef.current.getByteFrequencyData(freqDataBRef.current as Uint8Array<ArrayBuffer>);
+      drawSpectrum(
+        canvasBRef.current,
+        freqDataBRef.current,
+        "hsl(45 100% 52% / 0.85)",
+        currentDurB > 0 ? cuePointB / currentDurB : 0
+      );
     }
 
     // Auto-mix logic
-    if (autoMixRef.current && durA > 0 && !elA.paused) {
-      const remaining = durA - elA.currentTime;
-      // Trigger deck B at 30s remaining
+    if (autoMixRef.current && currentDurA > 0 && !elA.paused) {
+      const remaining = currentDurA - elA.currentTime;
       if (remaining <= 30 && !autoMixTriggeredRef.current) {
         const bSrc = elB.src;
         const hasB = bSrc && bSrc !== "" && bSrc !== window.location.href;
         if (hasB && elB.paused) {
           autoMixTriggeredRef.current = true;
+          setupDeckBGraph();
           elB.play()
-            .then(() => setDeckB((p) => ({ ...p, playing: true })))
-            .catch(() => {});
+            .then(() => {
+              setDeckB((p) => ({ ...p, playing: true }));
+              const startX = crossfader;
+              const startTime = performance.now();
+              const fadeDuration = 10000;
+              const doFade = (now: number) => {
+                const t = Math.min(1, (now - startTime) / fadeDuration);
+                const nextX = Math.round(startX + (100 - startX) * t);
+                setCrossfader(nextX);
+                if (t < 1) requestAnimationFrame(doFade);
+              };
+              requestAnimationFrame(doFade);
+            })
+            .catch((err: unknown) => console.warn("[AutoMix] Deck B play failed:", err));
         }
-      }
-      // Crossfade over final 20s
-      if (remaining <= 20 && remaining > 0) {
-        const t = (20 - remaining) / 20;
-        const newXfade = Math.min(100, 50 + t * 50);
-        const rounded = Math.round(newXfade);
-        if (rounded !== crossfaderRef.current) {
-          crossfaderRef.current = rounded;
-          setCrossfader(rounded);
-        }
-        const xA = Math.cos((newXfade / 100) * (Math.PI / 2));
-        const xB = Math.sin((newXfade / 100) * (Math.PI / 2));
-        if (gainARef.current) gainARef.current.gain.value = (volumeARef.current / 100) * xA;
-        if (gainBRef.current) gainBRef.current.gain.value = (volumeBRef.current / 100) * xB;
       }
     }
 
     setDeckA((prev) => ({
       ...prev,
       currentTime: elA.currentTime,
-      duration: durA,
-      progress: durA > 0 ? (elA.currentTime / durA) * 100 : prev.progress,
+      duration: currentDurA,
+      progress: currentDurA > 0 ? (elA.currentTime / currentDurA) * 100 : prev.progress,
     }));
+
     setDeckB((prev) => ({
       ...prev,
       currentTime: elB.currentTime,
-      duration: durB,
-      progress: durB > 0 ? (elB.currentTime / durB) * 100 : prev.progress,
+      duration: currentDurB,
+      progress: currentDurB > 0 ? (elB.currentTime / currentDurB) * 100 : prev.progress,
     }));
-  }, []);
+  }, [cuePointA, cuePointB, crossfader, setupDeckBGraph]);
 
   const anyPlaying = deckA.playing || deckB.playing;
 
   useEffect(() => {
-    if (!anyPlaying) return;
+    if (!anyPlaying) {
+      // Redraw canvas with CUE marker even when stopped
+      syncProgress();
+      return;
+    }
     let active = true;
     const tick = () => {
       if (!active) return;
@@ -389,17 +437,10 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     return () => {
       audioARef.current.pause();
       audioBRef.current.pause();
-      audioCtxRef.current?.close();
       if (blobUrlARef.current) URL.revokeObjectURL(blobUrlARef.current);
       if (blobUrlBRef.current) URL.revokeObjectURL(blobUrlBRef.current);
     };
   }, []);
-
-  const resumeCtx = () => {
-    if (audioCtxRef.current?.state === "suspended") {
-      audioCtxRef.current.resume();
-    }
-  };
 
   const handleLoadA = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -413,6 +454,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     el.load();
     setupDeckAGraph();
     applyGains(deckA.volume, deckB.volume, crossfader);
+    setCuePointA(0);
     const info = await buildTrackInfo(file, el);
     setDeckA((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
     if (fileARef.current) fileARef.current.value = "";
@@ -430,17 +472,25 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     el.load();
     setupDeckBGraph();
     applyGains(deckA.volume, deckB.volume, crossfader);
+    setCuePointB(0);
     const info = await buildTrackInfo(file, el);
     setDeckB((p) => ({ ...p, track: info, playing: false, progress: 0, currentTime: 0, hasFile: true }));
     if (fileBRef.current) fileBRef.current.value = "";
   };
 
   const togglePlayA = () => {
-    resumeCtx();
+    audioEngine.resume();
     setupDeckAGraph();
     applyGains(deckA.volume, deckB.volume, crossfader);
     const el = audioARef.current;
     if (!deckA.hasFile) return;
+
+    if (isCueHoldingARef.current) {
+      // If user pressed Play while holding CUE, latch playback into regular play mode!
+      isCueHoldingARef.current = false;
+      return;
+    }
+
     if (deckA.playing) {
       el.pause();
       setDeckA((p) => ({ ...p, playing: false }));
@@ -459,11 +509,18 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
   };
 
   const togglePlayB = () => {
-    resumeCtx();
+    audioEngine.resume();
     setupDeckBGraph();
     applyGains(deckA.volume, deckB.volume, crossfader);
     const el = audioBRef.current;
     if (!deckB.hasFile) return;
+
+    if (isCueHoldingBRef.current) {
+      // If user pressed Play while holding CUE, latch playback into regular play mode!
+      isCueHoldingBRef.current = false;
+      return;
+    }
+
     if (deckB.playing) {
       el.pause();
       setDeckB((p) => ({ ...p, playing: false }));
@@ -474,25 +531,126 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     }
   };
 
-  const cueA = () => {
-    const el = audioARef.current;
-    el.pause();
-    el.currentTime = 0;
-    setDeckA((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
-  };
-
-  const cueB = () => {
-    const el = audioBRef.current;
-    el.pause();
-    el.currentTime = 0;
-    setDeckB((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
-  };
-
   const stopB = () => {
     const el = audioBRef.current;
     el.pause();
     el.currentTime = 0;
     setDeckB((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
+  };
+
+  // REVISED CUE HANDLERS
+  const handleCueDownA = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!deckA.hasFile) return;
+    audioEngine.resume();
+    setupDeckAGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const el = audioARef.current;
+
+    if (!deckA.playing) {
+      // When a track is paused, pressing CUE sets a new temporary cue marker at current playhead position
+      const newCue = el.currentTime;
+      setCuePointA(newCue);
+
+      // If held down while paused, the track plays as long as you hold it
+      isCueHoldingARef.current = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+
+      el.play()
+        .then(() => setDeckA((p) => ({ ...p, playing: true })))
+        .catch((err) => console.warn("[DeckA] Cue hold play error:", err));
+    } else {
+      // When a track is playing, pressing CUE stops the music and immediately jumps back to stored cue point
+      isCueHoldingARef.current = false;
+      el.pause();
+      el.currentTime = cuePointA;
+      const currentDur = el.duration || 0;
+      setDeckA((p) => ({
+        ...p,
+        playing: false,
+        currentTime: cuePointA,
+        progress: currentDur > 0 ? (cuePointA / currentDur) * 100 : 0,
+      }));
+    }
+  };
+
+  const handleCueUpA = (e: React.PointerEvent<HTMLButtonElement>) => {
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    if (isCueHoldingARef.current) {
+      // The moment you let go, it snaps right back to the cue point
+      isCueHoldingARef.current = false;
+      const el = audioARef.current;
+      el.pause();
+      el.currentTime = cuePointA;
+      const currentDur = el.duration || 0;
+      setDeckA((p) => ({
+        ...p,
+        playing: false,
+        currentTime: cuePointA,
+        progress: currentDur > 0 ? (cuePointA / currentDur) * 100 : 0,
+      }));
+    }
+  };
+
+  const handleCueDownB = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!deckB.hasFile) return;
+    audioEngine.resume();
+    setupDeckBGraph();
+    applyGains(deckA.volume, deckB.volume, crossfader);
+    const el = audioBRef.current;
+
+    if (!deckB.playing) {
+      // When paused, set new temporary cue marker at current playhead position
+      const newCue = el.currentTime;
+      setCuePointB(newCue);
+
+      // Play as long as you hold it
+      isCueHoldingBRef.current = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+
+      el.play()
+        .then(() => setDeckB((p) => ({ ...p, playing: true })))
+        .catch((err) => console.warn("[DeckB] Cue hold play error:", err));
+    } else {
+      // When playing, stop music and immediately jump back to stored cue point
+      isCueHoldingBRef.current = false;
+      el.pause();
+      el.currentTime = cuePointB;
+      const currentDur = el.duration || 0;
+      setDeckB((p) => ({
+        ...p,
+        playing: false,
+        currentTime: cuePointB,
+        progress: currentDur > 0 ? (cuePointB / currentDur) * 100 : 0,
+      }));
+    }
+  };
+
+  const handleCueUpB = (e: React.PointerEvent<HTMLButtonElement>) => {
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    if (isCueHoldingBRef.current) {
+      // The moment you let go, snap right back to cue point
+      isCueHoldingBRef.current = false;
+      const el = audioBRef.current;
+      el.pause();
+      el.currentTime = cuePointB;
+      const currentDur = el.duration || 0;
+      setDeckB((p) => ({
+        ...p,
+        playing: false,
+        currentTime: cuePointB,
+        progress: currentDur > 0 ? (cuePointB / currentDur) * 100 : 0,
+      }));
+    }
   };
 
   const seekA = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -517,26 +675,27 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
   const trackA = deckA.track ?? DEFAULT_A;
   const trackB = deckB.track ?? DEFAULT_B;
-  const durA = deckA.duration || trackA.durationSecs;
-  const durB = deckB.duration || trackB.durationSecs;
   const elapsedA = deckA.currentTime;
   const remainA = Math.max(0, durA - elapsedA);
   const elapsedB = deckB.currentTime;
   const remainB = Math.max(0, durB - elapsedB);
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3">
+    <div className="bg-card/95 border border-border/80 rounded-lg p-3 shadow-md dj-panel-card">
       <input ref={fileARef} type="file" accept="audio/*" className="hidden" onChange={handleLoadA} />
       <input ref={fileBRef} type="file" accept="audio/*" className="hidden" onChange={handleLoadB} />
 
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-xs font-bold tracking-widest text-muted-foreground uppercase">Mixing Console</h2>
+      <div className="flex items-center justify-between mb-3 pb-2 border-b border-border/40">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+          <h2 className="text-xs font-black tracking-widest text-primary uppercase font-mono">Dual-Deck Mixing Console</h2>
+        </div>
         <button
           data-testid="btn-automix"
           onClick={onAutoMixToggle}
           className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-bold tracking-wider border transition-all ${
             autoMix
-              ? "bg-primary/20 border-primary text-primary shadow-[0_0_8px_rgba(0,220,220,0.3)]"
+              ? "bg-primary/25 border-primary text-primary shadow-[0_0_12px_rgba(0,220,220,0.4)]"
               : "border-border text-muted-foreground hover:border-primary/50"
           }`}
         >
@@ -545,7 +704,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
         </button>
       </div>
 
-      <div className="grid grid-cols-[1fr_80px_1fr] gap-2">
+      <div className="grid grid-cols-[1fr_80px_1fr] gap-2.5">
         {/* DECK A */}
         <div className="bg-background border border-border rounded p-3">
           <div className="flex items-center justify-between mb-1.5">
@@ -562,32 +721,92 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               <span className={`text-[12px] px-1.5 py-0.5 rounded border font-bold ${
                 deckA.playing
                   ? "bg-primary/20 text-primary border-primary/30"
-                  : "bg-secondary text-muted-foreground border-border"
+                  : deckA.hasFile ? "bg-secondary text-muted-foreground border-border" : deckA.hasMeta ? "bg-amber-500/20 text-amber-400 border-amber-500/40" : "bg-secondary text-muted-foreground border-border"
               }`}>
                 {deckA.playing ? "PLAYING" : deckA.hasFile ? "PAUSED" : deckA.hasMeta ? "CUED" : "EMPTY"}
               </span>
             </div>
           </div>
 
-          <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{trackA.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{trackA.artist}</div>
-            <div className="text-[12px] text-muted-foreground/60 truncate">{trackA.album}</div>
+          {/* Deck A Track Information */}
+          <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
+            <div
+              className="text-sm font-bold text-foreground truncate leading-snug"
+              title={formatDeckDisplay(trackA)}
+            >
+              {formatDeckDisplay(trackA)}
+            </div>
+            
+            {/* Full-width Album Row */}
+            <div className="flex items-center gap-1.5 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden" title={trackA.album || "—"}>
+              <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.5 rounded border border-border/40">
+                ALBUM
+              </span>
+              <span className="text-foreground/90 font-medium truncate flex-1">
+                {trackA.album || "—"}
+              </span>
+            </div>
+
+            {/* Year & Genre Row */}
+            <div className="flex items-center gap-3 mt-1.5 text-[11px] font-mono text-muted-foreground/80">
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-muted-foreground/50 uppercase">YEAR:</span>
+                <span className="text-foreground/85">{trackA.year || "—"}</span>
+              </div>
+              <span className="text-muted-foreground/30">•</span>
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <span className="text-[10px] text-muted-foreground/50 uppercase shrink-0">GENRE:</span>
+                <span className="text-foreground/85 truncate">{trackA.genre || "—"}</span>
+              </div>
+            </div>
           </div>
 
-          {/* Waveform — real-time spectrum */}
-          <canvas
-            ref={canvasARef}
-            width={560}
-            height={48}
-            className="w-full h-12 bg-background/50 border border-border/50 rounded mb-2"
-          />
+          {/* Mini Turntable Jog & Waveform Row */}
+          <div className="flex items-center gap-2 mb-2">
+            <div
+              className={`w-12 h-12 rounded-full border-2 ${
+                deckA.playing ? "border-primary shadow-[0_0_12px_rgba(0,242,254,0.4)]" : "border-border/60"
+              } bg-neutral-950 relative flex items-center justify-center shrink-0 transition-all ${
+                deckA.playing ? "animate-spin" : ""
+              }`}
+              style={{ animationDuration: `${(60 / (deckA.speed || 100)) * 1.8}s` }}
+              title={deckA.playing ? "Turntable spinning" : "Turntable stopped"}
+            >
+              <div className="absolute inset-1 rounded-full border border-neutral-800" />
+              <div className="absolute inset-2.5 rounded-full border border-neutral-700/50" />
+              <div className="w-4 h-4 rounded-full bg-primary/20 border border-primary flex items-center justify-center">
+                <span className="text-[8px] font-black font-mono text-primary">A</span>
+              </div>
+              <div className="absolute top-0.5 w-0.5 h-1.5 rounded-full bg-primary" />
+            </div>
 
-          {/* Progress bar — clickable */}
+            {/* Waveform — real-time spectrum with orange CUE marker */}
+            <canvas
+              ref={canvasARef}
+              width={560}
+              height={48}
+              className="flex-1 h-12 bg-background/50 border border-border/50 rounded"
+            />
+          </div>
+
+          {/* Progress bar — clickable with orange CUE marker */}
           <div
-            className="relative h-1.5 bg-secondary rounded-full mb-1.5 cursor-pointer"
+            className="relative h-2 bg-secondary rounded-full mb-1.5 cursor-pointer"
             onClick={seekA}
           >
+            {/* Orange CUE Marker Indicator */}
+            {deckA.hasFile && (
+              <div
+                className="absolute top-0 bottom-0 w-1 bg-amber-500 rounded-full z-10 -translate-x-1/2 pointer-events-none shadow-[0_0_8px_rgba(245,158,11,0.9)]"
+                style={{ left: `${durA > 0 ? (cuePointA / durA) * 100 : 0}%` }}
+                title={`CUE: ${formatTime(cuePointA)}`}
+              >
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[9px] font-mono font-bold text-amber-500 bg-background/90 px-0.5 rounded border border-amber-500/50 leading-none py-0.5">
+                  CUE
+                </div>
+              </div>
+            )}
+
             <div
               className="h-full bg-primary rounded-full transition-none"
               style={{ width: `${deckA.progress}%` }}
@@ -603,9 +822,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="flex items-center gap-1.5 mb-2">
             <button
               data-testid="btn-deck-a-cue"
-              onClick={cueA}
+              onPointerDown={handleCueDownA}
+              onPointerUp={handleCueUpA}
+              onPointerCancel={handleCueUpA}
               disabled={!deckA.hasFile}
-              className="flex items-center justify-center w-8 h-8 rounded border border-primary/50 text-primary text-[12px] font-bold hover:bg-primary/10 transition-all disabled:opacity-40"
+              className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                Math.abs(deckA.currentTime - cuePointA) < 0.15
+                  ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
+                  : "border-primary/50 text-primary hover:bg-primary/10"
+              }`}
+              title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
             >
               CUE
             </button>
@@ -694,32 +920,92 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               <span className={`text-[12px] px-1.5 py-0.5 rounded border font-bold ${
                 deckB.playing
                   ? "bg-accent/20 text-accent border-accent/30"
-                  : "bg-secondary text-muted-foreground border-border"
+                  : deckB.hasFile ? "bg-secondary text-muted-foreground border-border" : deckB.hasMeta ? "bg-amber-500/20 text-amber-400 border-amber-500/40" : "bg-secondary text-muted-foreground border-border"
               }`}>
                 {deckB.playing ? "PLAYING" : deckB.hasFile ? "PAUSED" : deckB.hasMeta ? "CUED" : "EMPTY"}
               </span>
             </div>
           </div>
 
-          <div className="mb-2">
-            <div className="text-sm font-bold text-foreground truncate">{trackB.title}</div>
-            <div className="text-xs text-muted-foreground truncate">{trackB.artist}</div>
-            <div className="text-[12px] text-muted-foreground/60 truncate">{trackB.album}</div>
+          {/* Deck B Track Information */}
+          <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
+            <div
+              className="text-sm font-bold text-foreground truncate leading-snug"
+              title={formatDeckDisplay(trackB)}
+            >
+              {formatDeckDisplay(trackB)}
+            </div>
+            
+            {/* Full-width Album Row */}
+            <div className="flex items-center gap-1.5 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden" title={trackB.album || "—"}>
+              <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.5 rounded border border-border/40">
+                ALBUM
+              </span>
+              <span className="text-foreground/90 font-medium truncate flex-1">
+                {trackB.album || "—"}
+              </span>
+            </div>
+
+            {/* Year & Genre Row */}
+            <div className="flex items-center gap-3 mt-1.5 text-[11px] font-mono text-muted-foreground/80">
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-muted-foreground/50 uppercase">YEAR:</span>
+                <span className="text-foreground/85">{trackB.year || "—"}</span>
+              </div>
+              <span className="text-muted-foreground/30">•</span>
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <span className="text-[10px] text-muted-foreground/50 uppercase shrink-0">GENRE:</span>
+                <span className="text-foreground/85 truncate">{trackB.genre || "—"}</span>
+              </div>
+            </div>
           </div>
 
-          {/* Waveform — real-time spectrum */}
-          <canvas
-            ref={canvasBRef}
-            width={560}
-            height={48}
-            className="w-full h-12 bg-background/50 border border-border/50 rounded mb-2"
-          />
+          {/* Mini Turntable Jog & Waveform Row */}
+          <div className="flex items-center gap-2 mb-2">
+            <div
+              className={`w-12 h-12 rounded-full border-2 ${
+                deckB.playing ? "border-accent shadow-[0_0_12px_rgba(245,158,11,0.4)]" : "border-border/60"
+              } bg-neutral-950 relative flex items-center justify-center shrink-0 transition-all ${
+                deckB.playing ? "animate-spin" : ""
+              }`}
+              style={{ animationDuration: `${(60 / (deckB.speed || 100)) * 1.8}s` }}
+              title={deckB.playing ? "Turntable spinning" : "Turntable stopped"}
+            >
+              <div className="absolute inset-1 rounded-full border border-neutral-800" />
+              <div className="absolute inset-2.5 rounded-full border border-neutral-700/50" />
+              <div className="w-4 h-4 rounded-full bg-accent/20 border border-accent flex items-center justify-center">
+                <span className="text-[8px] font-black font-mono text-accent">B</span>
+              </div>
+              <div className="absolute top-0.5 w-0.5 h-1.5 rounded-full bg-accent" />
+            </div>
 
-          {/* Progress bar — clickable */}
+            {/* Waveform — real-time spectrum with orange CUE marker */}
+            <canvas
+              ref={canvasBRef}
+              width={560}
+              height={48}
+              className="flex-1 h-12 bg-background/50 border border-border/50 rounded"
+            />
+          </div>
+
+          {/* Progress bar — clickable with orange CUE marker */}
           <div
-            className="relative h-1.5 bg-secondary rounded-full mb-1.5 cursor-pointer"
+            className="relative h-2 bg-secondary rounded-full mb-1.5 cursor-pointer"
             onClick={seekB}
           >
+            {/* Orange CUE Marker Indicator */}
+            {deckB.hasFile && (
+              <div
+                className="absolute top-0 bottom-0 w-1 bg-amber-500 rounded-full z-10 -translate-x-1/2 pointer-events-none shadow-[0_0_8px_rgba(245,158,11,0.9)]"
+                style={{ left: `${durB > 0 ? (cuePointB / durB) * 100 : 0}%` }}
+                title={`CUE: ${formatTime(cuePointB)}`}
+              >
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[9px] font-mono font-bold text-amber-500 bg-background/90 px-0.5 rounded border border-amber-500/50 leading-none py-0.5">
+                  CUE
+                </div>
+              </div>
+            )}
+
             <div
               className="h-full bg-accent rounded-full transition-none"
               style={{ width: `${deckB.progress}%` }}
@@ -735,9 +1021,16 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="flex items-center gap-1.5 mb-2">
             <button
               data-testid="btn-deck-b-cue"
-              onClick={cueB}
+              onPointerDown={handleCueDownB}
+              onPointerUp={handleCueUpB}
+              onPointerCancel={handleCueUpB}
               disabled={!deckB.hasFile}
-              className="flex items-center justify-center w-8 h-8 rounded border border-accent/50 text-accent text-[12px] font-bold hover:bg-accent/10 transition-all disabled:opacity-40"
+              className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                Math.abs(deckB.currentTime - cuePointB) < 0.15
+                  ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
+                  : "border-accent/50 text-accent hover:bg-accent/10"
+              }`}
+              title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
             >
               CUE
             </button>

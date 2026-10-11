@@ -300,29 +300,87 @@ export default function MusicMXR() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {/* Title Bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-card border-b border-border shrink-0">
-        <div className="flex items-center gap-2">
-          <Radio size={16} className="text-primary" />
-          <span className="text-sm font-bold tracking-widest text-foreground">MUSIC MXR</span>
-          <span className="text-[11px] text-muted-foreground font-mono bg-secondary px-1.5 py-0.5 rounded border border-border/50">
-            v1.0
-          </span>
-        </div>
-        <ThemePicker />
+      {/* Title Bar - DJ Studio Console Aesthetic */}
+      <div className="flex items-center justify-between px-4 py-2 bg-card/95 backdrop-blur border-b border-border/80 shrink-0 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-green-500" />
-            <span className="text-[11px] text-muted-foreground font-mono">AUDIO ENGINE READY</span>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shadow-[0_0_12px_rgba(0,220,220,0.25)]">
+              <Radio size={15} />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5 leading-none">
+                <span className="text-sm font-black tracking-widest text-foreground font-mono">MUSIC MXR</span>
+                <span className="text-[10px] text-primary font-mono bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20 font-bold">
+                  PRO v1.0
+                </span>
+              </div>
+              <span className="text-[9px] font-mono text-muted-foreground tracking-wider uppercase">
+                Dual-Deck Broadcast Station
+              </span>
+            </div>
           </div>
-          <span className="text-[11px] font-mono text-muted-foreground/50">
+        </div>
+
+        {/* Center: Stereo Master VU Meter & Theme */}
+        <div className="flex items-center gap-5">
+          <div className="hidden md:flex items-center gap-2 bg-background/80 border border-border/70 rounded-md px-3 py-1 shadow-inner">
+            <span className="text-[10px] font-mono font-bold text-muted-foreground/80 tracking-wider">MASTER VU</span>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-0.5">
+                <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">L</span>
+                <div className="flex items-center gap-0.5">
+                  {[...Array(12)].map((_, i) => {
+                    const isGreen = i < 7;
+                    const isYellow = i >= 7 && i < 10;
+                    const isRed = i >= 10;
+                    return (
+                      <div
+                        key={`l-${i}`}
+                        className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment ${
+                          isGreen ? "bg-emerald-500/70" : isYellow ? "bg-amber-400/70" : "bg-red-500/30"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex items-center gap-0.5">
+                <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">R</span>
+                <div className="flex items-center gap-0.5">
+                  {[...Array(12)].map((_, i) => {
+                    const isGreen = i < 7;
+                    const isYellow = i >= 7 && i < 10;
+                    return (
+                      <div
+                        key={`r-${i}`}
+                        className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment ${
+                          isGreen ? "bg-emerald-500/70" : isYellow ? "bg-amber-400/70" : "bg-red-500/30"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ThemePicker />
+        </div>
+
+        {/* Right Status */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 bg-secondary/40 border border-border/50 px-2.5 py-1 rounded">
+            <div className="w-2 h-2 rounded-full bg-emerald-400 live-dot shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+            <span className="text-[11px] font-mono font-bold text-emerald-400 tracking-wider">ENGINE READY</span>
+          </div>
+          <span className="text-[11px] font-mono text-muted-foreground/70 bg-background/50 px-2 py-1 rounded border border-border/40">
             {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         </div>
       </div>
 
       {/* Main Content — draggable + resizable panels */}
-      <div className="flex-1 overflow-y-auto px-3 pt-3 pb-1">
+      <div className="flex-1 overflow-y-auto px-3 pt-3 pb-1 space-y-2">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={panelOrder} strategy={verticalListSortingStrategy}>
             {panelOrder.map((id) => (
@@ -340,9 +398,12 @@ export default function MusicMXR() {
       </div>
 
       {/* Status Bar */}
-      <div className="flex items-center justify-between px-4 py-1 bg-card border-t border-border text-[11px] font-mono text-muted-foreground/60 shrink-0">
-        <span>Reads local mp3, mp4 formats  •  Auto-mix with fade in/out  •  Streams to Icecast server</span>
-        <span className="text-muted-foreground/30">Drag grip to reorder panels  •  Drag bottom edge to resize</span>
+      <div className="flex items-center justify-between px-4 py-1.5 bg-card/90 border-t border-border/80 text-[11px] font-mono text-muted-foreground/75 shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary/60" />
+          <span>Local MP3 / MP4 support • Auto-mix with crossfade • 10-Band Hardware EQ • Live Streamer</span>
+        </div>
+        <span className="text-muted-foreground/45">Drag handle to reorder panels • Drag bottom bar to resize height</span>
       </div>
     </div>
   );

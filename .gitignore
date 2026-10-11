@@ -44,6 +44,11 @@ Thumbs.db
 .cursor/rules/nx-rules.mdc
 .github/instructions/nx.instructions.md
 
-# Replit
-.cache/
-.local/
+# Environment & Databases
+.env
+.env.*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/

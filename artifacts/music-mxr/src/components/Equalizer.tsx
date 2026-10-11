@@ -1,42 +1,33 @@
-import { useState } from "react";
-
-const BANDS = [
-  { label: "32Hz", freq: 32 },
-  { label: "64Hz", freq: 64 },
-  { label: "125Hz", freq: 125 },
-  { label: "250Hz", freq: 250 },
-  { label: "500Hz", freq: 500 },
-  { label: "1kHz", freq: 1000 },
-  { label: "2kHz", freq: 2000 },
-  { label: "4kHz", freq: 4000 },
-  { label: "8kHz", freq: 8000 },
-  { label: "16kHz", freq: 16000 },
-];
-
-const PRESETS: Record<string, number[]> = {
-  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  Surround: [4, 3, 2, 1, 0, 1, 2, 3, 4, 5],
-  Dolby: [3, 2, 0, -1, -2, -1, 0, 2, 3, 4],
-  Atmos: [5, 4, 3, 1, 0, 0, 1, 3, 4, 6],
-  Bass: [8, 7, 5, 3, 1, 0, -1, -1, 0, 0],
-  Treble: [0, 0, 0, 1, 2, 3, 5, 7, 8, 9],
-};
+import { useState, useEffect } from "react";
+import { audioEngine, EQ_BANDS, EQ_PRESETS } from "@/lib/audioEngine";
 
 export default function Equalizer() {
-  const [gains, setGains] = useState<number[]>(PRESETS["Flat"]);
-  const [activePreset, setActivePreset] = useState("Flat");
-  const [masterGain, setMasterGain] = useState(75);
+  const [gains, setGains] = useState<number[]>(() => audioEngine.getGains());
+  const [activePreset, setActivePreset] = useState<string>(() => audioEngine.getActivePreset());
+  const [masterGain, setMasterGainState] = useState<number>(() => audioEngine.getMasterGain());
+
+  useEffect(() => {
+    const unsub = audioEngine.subscribe(() => {
+      setGains(audioEngine.getGains());
+      setActivePreset(audioEngine.getActivePreset());
+      setMasterGainState(audioEngine.getMasterGain());
+    });
+    return unsub;
+  }, []);
 
   const setPreset = (name: string) => {
-    setActivePreset(name);
-    setGains([...PRESETS[name]]);
+    audioEngine.resume();
+    audioEngine.setPreset(name);
   };
 
-  const setGain = (index: number, value: number) => {
-    setActivePreset("Custom");
-    const next = [...gains];
-    next[index] = value;
-    setGains(next);
+  const handleGainChange = (index: number, value: number) => {
+    audioEngine.resume();
+    audioEngine.setGain(index, value);
+  };
+
+  const handleMasterGainChange = (value: number) => {
+    audioEngine.resume();
+    audioEngine.setMasterGain(value);
   };
 
   const getBarColor = (val: number) => {
@@ -48,21 +39,26 @@ export default function Equalizer() {
   };
 
   return (
-    <div className="bg-card border border-border rounded-lg p-3 flex gap-4 h-full">
+    <div className="bg-card/95 border border-border/80 rounded-lg p-3 flex gap-4 h-full shadow-sm dj-panel-card">
       {/* EQ Sliders */}
-      <div className="flex-1">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12px] font-bold tracking-widest text-muted-foreground uppercase">Equalizer</h3>
+      <div className="flex-1 flex flex-col justify-between">
+        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-border/40">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[12px] font-bold tracking-widest text-primary uppercase font-mono">10-Band EQ</h3>
+            <span className="text-[10px] text-primary font-mono bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20 font-bold">
+              HARDWARE FX
+            </span>
+          </div>
           <div className="flex items-center gap-1">
-            {Object.keys(PRESETS).map((name) => (
+            {Object.keys(EQ_PRESETS).map((name) => (
               <button
                 key={name}
                 data-testid={`btn-preset-${name.toLowerCase()}`}
                 onClick={() => setPreset(name)}
                 className={`text-[11px] px-1.5 py-0.5 rounded border transition-all ${
                   activePreset === name
-                    ? "bg-primary/20 border-primary text-primary"
-                    : "border-border text-muted-foreground hover:border-primary/40"
+                    ? "bg-primary/20 border-primary text-primary font-bold shadow-xs"
+                    : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
                 }`}
               >
                 {name}
@@ -72,9 +68,8 @@ export default function Equalizer() {
         </div>
 
         <div className="flex items-end gap-2 h-28">
-          {BANDS.map((band, i) => {
-            const val = gains[i];
-            const pct = ((val + 12) / 24) * 100;
+          {EQ_BANDS.map((band, i) => {
+            const val = gains[i] ?? 0;
             return (
               <div key={band.label} className="flex flex-col items-center gap-1 flex-1">
                 <span
@@ -91,7 +86,7 @@ export default function Equalizer() {
                     max={12}
                     step={1}
                     value={val}
-                    onChange={(e) => setGain(i, +e.target.value)}
+                    onChange={(e) => handleGainChange(i, +e.target.value)}
                     className="h-20 cursor-pointer"
                     style={{
                       writingMode: "vertical-lr",
@@ -116,7 +111,7 @@ export default function Equalizer() {
                 min={0}
                 max={100}
                 value={masterGain}
-                onChange={(e) => setMasterGain(+e.target.value)}
+                onChange={(e) => handleMasterGainChange(+e.target.value)}
                 className="h-20 cursor-pointer"
                 style={{
                   writingMode: "vertical-lr",

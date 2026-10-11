@@ -12,13 +12,19 @@ declare module "react" {
   }
 }
 import type { LoadedTrack } from "@/components/DeckPlayer";
+import { extractAudioMetadata } from "@/lib/audioMetadata";
 
 interface FileNode {
   id: string;
   name: string;
   type: "folder" | "mp3" | "mp4";
   children?: FileNode[];
+  title?: string;
   artist?: string;
+  album?: string;
+  year?: string;
+  genre?: string;
+  trackNumber?: string;
   duration?: string;
   url?: string;
 }
@@ -27,6 +33,11 @@ interface TrackInfo {
   id: string;
   title: string;
   artist: string;
+  album?: string;
+  year?: string;
+  genre?: string;
+  trackNumber?: string;
+  filename?: string;
   duration: string;
   url?: string;
 }
@@ -82,21 +93,21 @@ const HARDCODED_TREE: FileNode[] = [
 ];
 
 const HARDCODED_TRACKS: TrackInfo[] = [
-  { id: "t1", title: "Californication", artist: "Red Hot Chili Peppers", duration: "8:06" },
-  { id: "t2", title: "Oh My Goodness", artist: "Red Hot Chili Peppers", duration: "3:44" },
-  { id: "t3", title: "Scar Tissue", artist: "Red Hot Chili Peppers", duration: "3:37" },
-  { id: "t4", title: "Under the Bridge", artist: "Red Hot Chili Peppers", duration: "4:24" },
-  { id: "t5", title: "Mamun", artist: "Tassé Ménorat", duration: "6:16" },
-  { id: "t6", title: "Dounia", artist: "Tassé Ménorat", duration: "4:52" },
-  { id: "t7", title: "Odds On", artist: "Indiana Ekemvya", duration: "3:19" },
-  { id: "t8", title: "Elevation", artist: "Indiana Ekemvya", duration: "5:01" },
-  { id: "t9", title: "Get Lucky", artist: "Daft Punk", duration: "4:08" },
-  { id: "t10", title: "Harder Better Faster", artist: "Daft Punk", duration: "3:45" },
-  { id: "t11", title: "One More Time", artist: "Daft Punk", duration: "5:20" },
-  { id: "t12", title: "Blinding Lights", artist: "The Weeknd", duration: "3:20" },
-  { id: "t13", title: "Starboy", artist: "The Weeknd", duration: "3:50" },
-  { id: "t14", title: "AZAFES - BS", artist: "AZAFES", duration: "6:16" },
-  { id: "t15", title: "Smooth", artist: "Santana ft Rob Thomas", duration: "4:59" },
+  { id: "t1", title: "Californication", artist: "Red Hot Chili Peppers", album: "Californication", year: "1999", genre: "Alternative Rock", trackNumber: "6", duration: "8:06", filename: "06. Red Hot Chili Peppers - Californication.mp3" },
+  { id: "t2", title: "Oh My Goodness", artist: "Red Hot Chili Peppers", album: "Stadium Arcadium", year: "2006", genre: "Funk Rock", trackNumber: "3", duration: "3:44", filename: "03. Red Hot Chili Peppers - Oh My Goodness.mp3" },
+  { id: "t3", title: "Scar Tissue", artist: "Red Hot Chili Peppers", album: "Californication", year: "1999", genre: "Alternative Rock", trackNumber: "3", duration: "3:37", filename: "03. Red Hot Chili Peppers - Scar Tissue.mp3" },
+  { id: "t4", title: "Under the Bridge", artist: "Red Hot Chili Peppers", album: "Blood Sugar Sex Magik", year: "1991", genre: "Alternative Rock", trackNumber: "11", duration: "4:24", filename: "11. Red Hot Chili Peppers - Under the Bridge.mp3" },
+  { id: "t5", title: "Mamun", artist: "Tassé Ménorat", album: "African Waves", year: "2018", genre: "Afrobeat", trackNumber: "1", duration: "6:16", filename: "01. Tassé Ménorat - Mamun.mp3" },
+  { id: "t6", title: "Dounia", artist: "Tassé Ménorat", album: "African Waves", year: "2018", genre: "Afrobeat", trackNumber: "2", duration: "4:52", filename: "02. Tassé Ménorat - Dounia.mp3" },
+  { id: "t7", title: "Odds On", artist: "Indiana Ekemvya", album: "Nightfall", year: "2021", genre: "Hip-Hop", trackNumber: "4", duration: "3:19", filename: "04. Indiana Ekemvya - Odds On.mp3" },
+  { id: "t8", title: "Elevation", artist: "Indiana Ekemvya", album: "Nightfall", year: "2021", genre: "Hip-Hop", trackNumber: "5", duration: "5:01", filename: "05. Indiana Ekemvya - Elevation.mp4" },
+  { id: "t9", title: "Get Lucky", artist: "Daft Punk ft. Pharrell Williams", album: "Random Access Memories", year: "2013", genre: "Disco / Funk", trackNumber: "8", duration: "4:08", filename: "08. Daft Punk - Get Lucky.mp3" },
+  { id: "t10", title: "Harder Better Faster Stronger", artist: "Daft Punk", album: "Discovery", year: "2001", genre: "Electronic / House", trackNumber: "4", duration: "3:45", filename: "04. Daft Punk - Harder Better Faster.mp3" },
+  { id: "t11", title: "One More Time", artist: "Daft Punk", album: "Discovery", year: "2001", genre: "French House", trackNumber: "1", duration: "5:20", filename: "01. Daft Punk - One More Time.mp3" },
+  { id: "t12", title: "Blinding Lights", artist: "The Weeknd", album: "After Hours", year: "2020", genre: "Synth-pop", trackNumber: "9", duration: "3:20", filename: "09. The Weeknd - Blinding Lights.mp3" },
+  { id: "t13", title: "Starboy", artist: "The Weeknd ft. Daft Punk", album: "Starboy", year: "2016", genre: "R&B / Pop", trackNumber: "1", duration: "3:50", filename: "01. The Weeknd - Starboy.mp4" },
+  { id: "t14", title: "AZAFES - BS", artist: "AZAFES", album: "Underground Sessions", year: "2022", genre: "R&B", trackNumber: "2", duration: "6:16", filename: "02. AZAFES - BS.mp3" },
+  { id: "t15", title: "Smooth", artist: "Santana ft. Rob Thomas", album: "Supernatural", year: "1999", genre: "Latin Rock", trackNumber: "5", duration: "4:59", filename: "05. Santana - Smooth.mp3" },
 ];
 
 const ABQ_A = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 border-primary/50 text-primary hover:bg-primary/30 transition-colors";
@@ -173,13 +184,43 @@ async function buildTreeFromFiles(
     const url = URL.createObjectURL(file);
     const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
     const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const title = fileNameToTitle(file.name);
+    const meta = await extractAudioMetadata(file);
     const parts = file.webkitRelativePath
       ? file.webkitRelativePath.split("/")
       : [rootName, file.name];
-    const artist = parts.length > 2 ? parts[parts.length - 2] : rootName;
-    const fileNode: FileNode = { id, name: file.name, type: ext, duration, url, artist };
-    allTracks.push({ id, title, artist, duration, url });
+    const folderArtist = parts.length > 2 ? parts[parts.length - 2] : rootName;
+    const title = meta.title || fileNameToTitle(file.name);
+    const artist = meta.artist || folderArtist;
+    const album = meta.album || (parts.length > 2 ? parts[parts.length - 2] : undefined);
+    const year = meta.year;
+    const genre = meta.genre;
+    const trackNumber = meta.trackNumber;
+
+    const fileNode: FileNode = {
+      id,
+      name: file.name,
+      type: ext,
+      duration,
+      url,
+      title,
+      artist,
+      album,
+      year,
+      genre,
+      trackNumber,
+    };
+    allTracks.push({
+      id,
+      title,
+      artist,
+      album,
+      year,
+      genre,
+      trackNumber,
+      filename: file.name,
+      duration,
+      url,
+    });
 
     let cur = root;
     for (let i = 1; i < parts.length - 1; i++) {
@@ -218,9 +259,39 @@ async function buildTreeFromDirHandle(
       const url = URL.createObjectURL(file);
       const ext = (file.name.split(".").pop()?.toLowerCase() ?? "mp3") as "mp3" | "mp4";
       const id = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const title = fileNameToTitle(file.name);
-      children.push({ id, name: file.name, type: ext, duration, url, artist: handle.name });
-      tracks.push({ id, title, artist: handle.name, duration, url });
+      const meta = await extractAudioMetadata(file);
+      const title = meta.title || fileNameToTitle(file.name);
+      const artist = meta.artist || handle.name;
+      const album = meta.album || handle.name;
+      const year = meta.year;
+      const genre = meta.genre;
+      const trackNumber = meta.trackNumber;
+
+      children.push({
+        id,
+        name: file.name,
+        type: ext,
+        duration,
+        url,
+        title,
+        artist,
+        album,
+        year,
+        genre,
+        trackNumber,
+      });
+      tracks.push({
+        id,
+        title,
+        artist,
+        album,
+        year,
+        genre,
+        trackNumber,
+        filename: file.name,
+        duration,
+        url,
+      });
     } else if (entry.kind === "directory" && depth < 4) {
       const sub = await buildTreeFromDirHandle(entry as FileSystemDirectoryHandle, depth + 1);
       if (sub.node) {
@@ -726,13 +797,33 @@ export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB 
                         <>
                           <button
                             data-testid={`btn-track-deck-a-${track.id}`}
-                            onClick={() => onLoadToDeckA({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
+                            onClick={() => onLoadToDeckA({
+                              title: track.title,
+                              artist: track.artist,
+                              album: track.album,
+                              year: track.year,
+                              genre: track.genre,
+                              trackNumber: track.trackNumber,
+                              filename: track.filename,
+                              duration: track.duration,
+                              url: track.url,
+                            })}
                             className={ABQ_A}
                             title="Load to Deck A"
                           >A</button>
                           <button
                             data-testid={`btn-track-deck-b-${track.id}`}
-                            onClick={() => onLoadToDeckB({ title: track.title, artist: track.artist, duration: track.duration, url: track.url })}
+                            onClick={() => onLoadToDeckB({
+                              title: track.title,
+                              artist: track.artist,
+                              album: track.album,
+                              year: track.year,
+                              genre: track.genre,
+                              trackNumber: track.trackNumber,
+                              filename: track.filename,
+                              duration: track.duration,
+                              url: track.url,
+                            })}
                             className={ABQ_B}
                             title="Load to Deck B"
                           >B</button>

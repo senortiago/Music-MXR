@@ -12,14 +12,15 @@
     "push-force": "drizzle-kit push --force --config ./drizzle.config.ts"
   },
   "dependencies": {
+    "better-sqlite3": "catalog:",
     "drizzle-orm": "catalog:",
     "drizzle-zod": "^0.8.3",
-    "pg": "^8.20.0",
+    "mysql2": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
-    "@types/pg": "^8.18.0",
     "drizzle-kit": "^0.31.9"
   }
 }

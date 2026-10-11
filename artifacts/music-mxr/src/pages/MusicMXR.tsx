@@ -23,6 +23,7 @@ import SongQueue, { QueueTrack } from "@/components/SongQueue";
 import PlayHistory from "@/components/PlayHistory";
 import Equalizer from "@/components/Equalizer";
 import StreamerPanel from "@/components/StreamerPanel";
+import { audioEngine } from "@/lib/audioEngine";
 
 type PanelId = "decks" | "search" | "queue-history" | "eq-streamer";
 
@@ -159,7 +160,7 @@ function ThemePicker() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 z-50 bg-card border border-border rounded shadow-lg p-1.5 flex flex-col gap-0.5 min-w-[130px]">
+        <div className="absolute right-0 top-full mt-1.5 z-[100] bg-card border border-border rounded shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[130px]">
           {THEMES.map((t) => (
             <button
               key={t.id}
@@ -180,6 +181,97 @@ function ThemePicker() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function MasterVuMeter() {
+  const [levels, setLevels] = useState<[number, number]>([0, 0]);
+
+  useEffect(() => {
+    let animId: number;
+    const update = () => {
+      const [l, r] = audioEngine.getMasterLevels();
+      setLevels([l, r]);
+      animId = requestAnimationFrame(update);
+    };
+    animId = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(animId);
+  }, []);
+
+  const [leftLvl, rightLvl] = levels;
+  const leftActiveCount = Math.round(leftLvl * 12);
+  const rightActiveCount = Math.round(rightLvl * 12);
+
+  return (
+    <div className="hidden md:flex items-center gap-2 bg-background/80 border border-border/70 rounded-md px-3 py-1 shadow-inner">
+      <span className="text-[10px] font-mono font-bold text-muted-foreground/80 tracking-wider">MASTER VU</span>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-0.5">
+          <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">L</span>
+          <div className="flex items-center gap-0.5">
+            {[...Array(12)].map((_, i) => {
+              const isLit = i < leftActiveCount;
+              const isGreen = i < 7;
+              const isYellow = i >= 7 && i < 10;
+              const isRed = i >= 10;
+
+              const litColor = isGreen
+                ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                : isYellow
+                ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                : "bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.9)]";
+
+              const dimColor = isGreen
+                ? "bg-emerald-950/60"
+                : isYellow
+                ? "bg-amber-950/60"
+                : "bg-red-950/60";
+
+              return (
+                <div
+                  key={`l-${i}`}
+                  className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment transition-colors duration-75 ${
+                    isLit ? litColor : dimColor
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-0.5">
+          <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">R</span>
+          <div className="flex items-center gap-0.5">
+            {[...Array(12)].map((_, i) => {
+              const isLit = i < rightActiveCount;
+              const isGreen = i < 7;
+              const isYellow = i >= 7 && i < 10;
+              const isRed = i >= 10;
+
+              const litColor = isGreen
+                ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                : isYellow
+                ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                : "bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.9)]";
+
+              const dimColor = isGreen
+                ? "bg-emerald-950/60"
+                : isYellow
+                ? "bg-amber-950/60"
+                : "bg-red-950/60";
+
+              return (
+                <div
+                  key={`r-${i}`}
+                  className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment transition-colors duration-75 ${
+                    isLit ? litColor : dimColor
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -301,20 +393,20 @@ export default function MusicMXR() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       {/* Title Bar - DJ Studio Console Aesthetic */}
-      <div className="flex items-center justify-between px-4 py-2 bg-card/95 backdrop-blur border-b border-border/80 shrink-0 shadow-sm">
+      <div className="flex items-center justify-between px-4 py-1.5 bg-card/95 backdrop-blur border-b border-border/80 shrink-0 shadow-sm relative z-40">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shadow-[0_0_12px_rgba(0,220,220,0.25)]">
               <Radio size={15} />
             </div>
-            <div>
+            <div className="flex flex-col -space-y-0.5">
               <div className="flex items-center gap-1.5 leading-none">
-                <span className="text-sm font-black tracking-widest text-foreground font-mono">MUSIC MXR</span>
-                <span className="text-[10px] text-primary font-mono bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20 font-bold">
+                <span className="text-sm font-black tracking-widest text-foreground font-mono leading-none">MUSIC MXR</span>
+                <span className="text-[10px] text-primary font-mono bg-primary/10 px-1 py-0.2 rounded border border-primary/20 font-bold leading-none">
                   PRO v1.0
                 </span>
               </div>
-              <span className="text-[9px] font-mono text-muted-foreground tracking-wider uppercase">
+              <span className="text-[9px] font-mono text-muted-foreground tracking-wider uppercase leading-none pt-0.5">
                 Dual-Deck Broadcast Station
               </span>
             </div>
@@ -323,47 +415,7 @@ export default function MusicMXR() {
 
         {/* Center: Stereo Master VU Meter & Theme */}
         <div className="flex items-center gap-5">
-          <div className="hidden md:flex items-center gap-2 bg-background/80 border border-border/70 rounded-md px-3 py-1 shadow-inner">
-            <span className="text-[10px] font-mono font-bold text-muted-foreground/80 tracking-wider">MASTER VU</span>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-0.5">
-                <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">L</span>
-                <div className="flex items-center gap-0.5">
-                  {[...Array(12)].map((_, i) => {
-                    const isGreen = i < 7;
-                    const isYellow = i >= 7 && i < 10;
-                    const isRed = i >= 10;
-                    return (
-                      <div
-                        key={`l-${i}`}
-                        className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment ${
-                          isGreen ? "bg-emerald-500/70" : isYellow ? "bg-amber-400/70" : "bg-red-500/30"
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="flex items-center gap-0.5">
-                <span className="text-[9px] font-mono text-muted-foreground/60 w-2.5">R</span>
-                <div className="flex items-center gap-0.5">
-                  {[...Array(12)].map((_, i) => {
-                    const isGreen = i < 7;
-                    const isYellow = i >= 7 && i < 10;
-                    return (
-                      <div
-                        key={`r-${i}`}
-                        className={`w-1.5 h-2.5 rounded-[1px] dj-led-segment ${
-                          isGreen ? "bg-emerald-500/70" : isYellow ? "bg-amber-400/70" : "bg-red-500/30"
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-
+          <MasterVuMeter />
           <ThemePicker />
         </div>
 

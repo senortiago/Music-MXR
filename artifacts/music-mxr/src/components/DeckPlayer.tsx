@@ -10,6 +10,7 @@ export interface TrackInfo {
   year?: string;
   genre?: string;
   trackNumber?: string;
+  bpm?: number;
   filename?: string;
   duration: string;
   durationSecs: number;
@@ -34,6 +35,7 @@ export interface LoadedTrack {
   year?: string;
   genre?: string;
   trackNumber?: string;
+  bpm?: number;
   filename?: string;
   duration?: string;
   durationSecs?: number;
@@ -53,6 +55,7 @@ const DEFAULT_A: TrackInfo = {
   album: "—",
   year: "—",
   genre: "—",
+  bpm: 120,
   duration: "0:00",
   durationSecs: 0,
 };
@@ -63,6 +66,7 @@ const DEFAULT_B: TrackInfo = {
   album: "—",
   year: "—",
   genre: "—",
+  bpm: 124,
   duration: "0:00",
   durationSecs: 0,
 };
@@ -133,6 +137,8 @@ async function buildTrackInfo(file: File, audioEl: HTMLAudioElement): Promise<Tr
     }, 4000);
   });
 
+  const effectiveBpm = meta.bpm || (120 + Math.abs((file.name.charCodeAt(0) || 0) % 16));
+
   return {
     title: meta.title || file.name.replace(/\.[^/.]+$/, ""),
     artist: meta.artist || "—",
@@ -140,6 +146,7 @@ async function buildTrackInfo(file: File, audioEl: HTMLAudioElement): Promise<Tr
     year: meta.year || "—",
     genre: meta.genre || "—",
     trackNumber: meta.trackNumber,
+    bpm: effectiveBpm,
     filename: file.name,
     duration: formatTime(durSecs),
     durationSecs: durSecs,
@@ -247,6 +254,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
       year: deckALoaded.year ?? "—",
       genre: deckALoaded.genre ?? "—",
       trackNumber: deckALoaded.trackNumber,
+      bpm: deckALoaded.bpm || 120,
       filename: deckALoaded.filename,
       duration: deckALoaded.duration ?? "0:00",
       durationSecs: deckALoaded.durationSecs ?? 0,
@@ -281,6 +289,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
       year: deckBLoaded.year ?? "—",
       genre: deckBLoaded.genre ?? "—",
       trackNumber: deckBLoaded.trackNumber,
+      bpm: deckBLoaded.bpm || 124,
       filename: deckBLoaded.filename,
       duration: deckBLoaded.duration ?? "0:00",
       durationSecs: deckBLoaded.durationSecs ?? 0,
@@ -505,6 +514,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     const el = audioARef.current;
     el.pause();
     el.currentTime = 0;
+    setCuePointA(0);
     setDeckA((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
   };
 
@@ -535,6 +545,7 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     const el = audioBRef.current;
     el.pause();
     el.currentTime = 0;
+    setCuePointB(0);
     setDeckB((p) => ({ ...p, playing: false, progress: 0, currentTime: 0 }));
   };
 
@@ -653,6 +664,28 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
     }
   };
 
+  const matchBpmToDeckB = () => {
+    // Match Deck A's tempo to Deck B's current playing BPM
+    const bpmA = trackA.bpm || 120;
+    const currentBpmB = (trackB.bpm || 124) * (deckB.speed / 100);
+    if (bpmA > 0) {
+      const targetSpeed = Math.round((currentBpmB / bpmA) * 100);
+      const clamped = Math.max(50, Math.min(150, targetSpeed));
+      setDeckA((p) => ({ ...p, speed: clamped }));
+    }
+  };
+
+  const matchBpmToDeckA = () => {
+    // Match Deck B's tempo to Deck A's current playing BPM
+    const bpmB = trackB.bpm || 124;
+    const currentBpmA = (trackA.bpm || 120) * (deckA.speed / 100);
+    if (bpmB > 0) {
+      const targetSpeed = Math.round((currentBpmA / bpmB) * 100);
+      const clamped = Math.max(50, Math.min(150, targetSpeed));
+      setDeckB((p) => ({ ...p, speed: clamped }));
+    }
+  };
+
   const seekA = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!deckA.hasFile) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -730,34 +763,38 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
           {/* Deck A Track Information */}
           <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
-            <div
-              className="text-sm font-bold text-foreground truncate leading-snug"
-              title={formatDeckDisplay(trackA)}
-            >
-              {formatDeckDisplay(trackA)}
-            </div>
-            
-            {/* Full-width Album Row */}
-            <div className="flex items-center gap-1.5 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden" title={trackA.album || "—"}>
-              <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.5 rounded border border-border/40">
-                ALBUM
-              </span>
-              <span className="text-foreground/90 font-medium truncate flex-1">
-                {trackA.album || "—"}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div
+                className="text-sm font-bold text-foreground truncate leading-snug flex-1"
+                title={formatDeckDisplay(trackA)}
+              >
+                {formatDeckDisplay(trackA)}
+              </div>
+              {/* BPM badge on the right side */}
+              <div className="flex items-center gap-1 shrink-0 bg-background/90 px-1.5 py-0.5 rounded border border-primary/30">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
+                <span className="text-xs font-mono font-black text-primary">
+                  {Math.round((trackA.bpm || 120) * (deckA.speed / 100))}
+                </span>
+              </div>
             </div>
 
-            {/* Year & Genre Row */}
-            <div className="flex items-center gap-3 mt-1.5 text-[11px] font-mono text-muted-foreground/80">
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] text-muted-foreground/50 uppercase">YEAR:</span>
-                <span className="text-foreground/85">{trackA.year || "—"}</span>
-              </div>
-              <span className="text-muted-foreground/30">•</span>
-              <div className="flex items-center gap-1 min-w-0 flex-1">
-                <span className="text-[10px] text-muted-foreground/50 uppercase shrink-0">GENRE:</span>
-                <span className="text-foreground/85 truncate">{trackA.genre || "—"}</span>
-              </div>
+            {/* Combined Single Line: Album, Year, Genre */}
+            <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
+              <span className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.2 rounded border border-border/40">
+                ALBUM
+              </span>
+              <span className="text-foreground/90 font-medium truncate shrink min-w-0" title={trackA.album || "—"}>
+                {trackA.album || "—"}
+              </span>
+              <span className="text-muted-foreground/30 shrink-0">•</span>
+              <span className="text-foreground/80 shrink-0" title={`Year: ${trackA.year || "—"}`}>
+                {trackA.year || "—"}
+              </span>
+              <span className="text-muted-foreground/30 shrink-0">•</span>
+              <span className="text-foreground/80 truncate shrink-0 max-w-[110px]" title={`Genre: ${trackA.genre || "—"}`}>
+                {trackA.genre || "—"}
+              </span>
             </div>
           </div>
 
@@ -819,70 +856,89 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <span>{formatTime(durA)}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 mb-2">
-            <button
-              data-testid="btn-deck-a-cue"
-              onPointerDown={handleCueDownA}
-              onPointerUp={handleCueUpA}
-              onPointerCancel={handleCueUpA}
-              disabled={!deckA.hasFile}
-              className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
-                Math.abs(deckA.currentTime - cuePointA) < 0.15
-                  ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-                  : "border-primary/50 text-primary hover:bg-primary/10"
-              }`}
-              title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
-            >
-              CUE
-            </button>
-            <button
-              data-testid="btn-deck-a-play"
-              onClick={togglePlayA}
-              disabled={!deckA.hasFile}
-              className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
-                deckA.playing
-                  ? "bg-primary/20 border-primary text-primary"
-                  : "border-border text-muted-foreground hover:border-primary/50"
-              }`}
-            >
-              {deckA.playing ? <Pause size={14} /> : <Play size={14} />}
-            </button>
-            <button
-              data-testid="btn-deck-a-stop"
-              onClick={stopA}
-              disabled={!deckA.hasFile}
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
-            >
-              <Square size={12} />
-            </button>
-            <button
-              data-testid="btn-deck-a-next"
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-primary/50"
-            >
-              <SkipForward size={14} />
-            </button>
-          </div>
+          {/* Track Controls on Left & Volume/Pitch Sliders on Right */}
+          <div className="flex items-center gap-3 bg-secondary/20 p-2 rounded border border-border/40">
+            {/* Left: Transport Buttons & MATCH BPM */}
+            <div className="flex flex-col gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  data-testid="btn-deck-a-cue"
+                  onPointerDown={handleCueDownA}
+                  onPointerUp={handleCueUpA}
+                  onPointerCancel={handleCueUpA}
+                  disabled={!deckA.hasFile}
+                  className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                    Math.abs(deckA.currentTime - cuePointA) < 0.15
+                      ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
+                      : "border-primary/50 text-primary hover:bg-primary/10"
+                  }`}
+                  title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
+                >
+                  CUE
+                </button>
+                <button
+                  data-testid="btn-deck-a-play"
+                  onClick={togglePlayA}
+                  disabled={!deckA.hasFile}
+                  className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                    deckA.playing
+                      ? "bg-primary/20 border-primary text-primary"
+                      : "border-border text-muted-foreground hover:border-primary/50"
+                  }`}
+                >
+                  {deckA.playing ? <Pause size={14} /> : <Play size={14} />}
+                </button>
+                <button
+                  data-testid="btn-deck-a-stop"
+                  onClick={stopA}
+                  disabled={!deckA.hasFile}
+                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
+                  title="Stop (resets playback and cue marker to beginning)"
+                >
+                  <Square size={12} />
+                </button>
+                <button
+                  data-testid="btn-deck-a-next"
+                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-primary/50"
+                >
+                  <SkipForward size={14} />
+                </button>
+              </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <Volume2 size={10} className="text-muted-foreground shrink-0" />
-              <input
-                data-testid="slider-deck-a-volume"
-                type="range" min={0} max={100} value={deckA.volume}
-                onChange={(e) => setDeckA((p) => ({ ...p, volume: +e.target.value }))}
-                className="flex-1 h-1 accent-primary cursor-pointer"
-              />
-              <span className="text-[12px] font-mono text-primary w-7 text-right">{deckA.volume}</span>
+              {/* Match BPM Button */}
+              <button
+                data-testid="btn-match-bpm-a"
+                onClick={matchBpmToDeckB}
+                disabled={!deckA.hasFile}
+                className="flex items-center justify-center gap-1 py-0.5 px-2 rounded border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-mono font-bold tracking-wider transition-all disabled:opacity-40"
+                title="Match tempo and pitch to Deck B's current BPM"
+              >
+                SYNC BPM TO DECK B ({Math.round((trackB.bpm || 124) * (deckB.speed / 100))})
+              </button>
             </div>
-            <div className="flex items-center gap-2">
-              <Gauge size={10} className="text-muted-foreground shrink-0" />
-              <input
-                data-testid="slider-deck-a-speed"
-                type="range" min={50} max={150} value={deckA.speed}
-                onChange={(e) => setDeckA((p) => ({ ...p, speed: +e.target.value }))}
-                className="flex-1 h-1 accent-primary cursor-pointer"
-              />
-              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckA.speed}%</span>
+
+            {/* Right: Sound Volume & Pitch Sliders */}
+            <div className="flex-1 space-y-1.5 border-l border-border/50 pl-3">
+              <div className="flex items-center gap-2">
+                <Volume2 size={11} className="text-muted-foreground shrink-0" />
+                <input
+                  data-testid="slider-deck-a-volume"
+                  type="range" min={0} max={100} value={deckA.volume}
+                  onChange={(e) => setDeckA((p) => ({ ...p, volume: +e.target.value }))}
+                  className="flex-1 h-1 accent-primary cursor-pointer"
+                />
+                <span className="text-[11px] font-mono font-bold text-primary w-8 text-right">{deckA.volume}%</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Gauge size={11} className="text-muted-foreground shrink-0" />
+                <input
+                  data-testid="slider-deck-a-speed"
+                  type="range" min={50} max={150} value={deckA.speed}
+                  onChange={(e) => setDeckA((p) => ({ ...p, speed: +e.target.value }))}
+                  className="flex-1 h-1 accent-primary cursor-pointer"
+                />
+                <span className="text-[11px] font-mono font-bold text-accent w-8 text-right">{deckA.speed}%</span>
+              </div>
             </div>
           </div>
         </div>
@@ -929,34 +985,38 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
 
           {/* Deck B Track Information */}
           <div className="mb-2 bg-secondary/30 rounded p-2 border border-border/40">
-            <div
-              className="text-sm font-bold text-foreground truncate leading-snug"
-              title={formatDeckDisplay(trackB)}
-            >
-              {formatDeckDisplay(trackB)}
-            </div>
-            
-            {/* Full-width Album Row */}
-            <div className="flex items-center gap-1.5 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden" title={trackB.album || "—"}>
-              <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.5 rounded border border-border/40">
-                ALBUM
-              </span>
-              <span className="text-foreground/90 font-medium truncate flex-1">
-                {trackB.album || "—"}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div
+                className="text-sm font-bold text-foreground truncate leading-snug flex-1"
+                title={formatDeckDisplay(trackB)}
+              >
+                {formatDeckDisplay(trackB)}
+              </div>
+              {/* BPM badge on the right side */}
+              <div className="flex items-center gap-1 shrink-0 bg-background/90 px-1.5 py-0.5 rounded border border-accent/30">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
+                <span className="text-xs font-mono font-black text-accent">
+                  {Math.round((trackB.bpm || 124) * (deckB.speed / 100))}
+                </span>
+              </div>
             </div>
 
-            {/* Year & Genre Row */}
-            <div className="flex items-center gap-3 mt-1.5 text-[11px] font-mono text-muted-foreground/80">
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] text-muted-foreground/50 uppercase">YEAR:</span>
-                <span className="text-foreground/85">{trackB.year || "—"}</span>
-              </div>
-              <span className="text-muted-foreground/30">•</span>
-              <div className="flex items-center gap-1 min-w-0 flex-1">
-                <span className="text-[10px] text-muted-foreground/50 uppercase shrink-0">GENRE:</span>
-                <span className="text-foreground/85 truncate">{trackB.genre || "—"}</span>
-              </div>
+            {/* Combined Single Line: Album, Year, Genre */}
+            <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-muted-foreground w-full overflow-hidden">
+              <span className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-wider shrink-0 bg-background/80 px-1 py-0.2 rounded border border-border/40">
+                ALBUM
+              </span>
+              <span className="text-foreground/90 font-medium truncate shrink min-w-0" title={trackB.album || "—"}>
+                {trackB.album || "—"}
+              </span>
+              <span className="text-muted-foreground/30 shrink-0">•</span>
+              <span className="text-foreground/80 shrink-0" title={`Year: ${trackB.year || "—"}`}>
+                {trackB.year || "—"}
+              </span>
+              <span className="text-muted-foreground/30 shrink-0">•</span>
+              <span className="text-foreground/80 truncate shrink-0 max-w-[110px]" title={`Genre: ${trackB.genre || "—"}`}>
+                {trackB.genre || "—"}
+              </span>
             </div>
           </div>
 
@@ -1018,70 +1078,89 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
             <span>{formatTime(durB)}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 mb-2">
-            <button
-              data-testid="btn-deck-b-cue"
-              onPointerDown={handleCueDownB}
-              onPointerUp={handleCueUpB}
-              onPointerCancel={handleCueUpB}
-              disabled={!deckB.hasFile}
-              className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
-                Math.abs(deckB.currentTime - cuePointB) < 0.15
-                  ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-                  : "border-accent/50 text-accent hover:bg-accent/10"
-              }`}
-              title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
-            >
-              CUE
-            </button>
-            <button
-              data-testid="btn-deck-b-play"
-              onClick={togglePlayB}
-              disabled={!deckB.hasFile}
-              className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
-                deckB.playing
-                  ? "bg-accent/20 border-accent text-accent"
-                  : "border-border text-muted-foreground hover:border-accent/50"
-              }`}
-            >
-              {deckB.playing ? <Pause size={14} /> : <Play size={14} />}
-            </button>
-            <button
-              data-testid="btn-deck-b-stop"
-              onClick={stopB}
-              disabled={!deckB.hasFile}
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
-            >
-              <Square size={12} />
-            </button>
-            <button
-              data-testid="btn-deck-b-next"
-              className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-accent/50"
-            >
-              <SkipForward size={14} />
-            </button>
-          </div>
+          {/* Track Controls on Left & Volume/Pitch Sliders on Right */}
+          <div className="flex items-center gap-3 bg-secondary/20 p-2 rounded border border-border/40">
+            {/* Left: Transport Buttons & MATCH BPM */}
+            <div className="flex flex-col gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  data-testid="btn-deck-b-cue"
+                  onPointerDown={handleCueDownB}
+                  onPointerUp={handleCueUpB}
+                  onPointerCancel={handleCueUpB}
+                  disabled={!deckB.hasFile}
+                  className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                    Math.abs(deckB.currentTime - cuePointB) < 0.15
+                      ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
+                      : "border-accent/50 text-accent hover:bg-accent/10"
+                  }`}
+                  title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
+                >
+                  CUE
+                </button>
+                <button
+                  data-testid="btn-deck-b-play"
+                  onClick={togglePlayB}
+                  disabled={!deckB.hasFile}
+                  className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                    deckB.playing
+                      ? "bg-accent/20 border-accent text-accent"
+                      : "border-border text-muted-foreground hover:border-accent/50"
+                  }`}
+                >
+                  {deckB.playing ? <Pause size={14} /> : <Play size={14} />}
+                </button>
+                <button
+                  data-testid="btn-deck-b-stop"
+                  onClick={stopB}
+                  disabled={!deckB.hasFile}
+                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
+                  title="Stop (resets playback and cue marker to beginning)"
+                >
+                  <Square size={12} />
+                </button>
+                <button
+                  data-testid="btn-deck-b-next"
+                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-accent/50"
+                >
+                  <SkipForward size={14} />
+                </button>
+              </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <Volume2 size={10} className="text-muted-foreground shrink-0" />
-              <input
-                data-testid="slider-deck-b-volume"
-                type="range" min={0} max={100} value={deckB.volume}
-                onChange={(e) => setDeckB((p) => ({ ...p, volume: +e.target.value }))}
-                className="flex-1 h-1 accent-accent cursor-pointer"
-              />
-              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckB.volume}</span>
+              {/* Match BPM Button */}
+              <button
+                data-testid="btn-match-bpm-b"
+                onClick={matchBpmToDeckA}
+                disabled={!deckB.hasFile}
+                className="flex items-center justify-center gap-1 py-0.5 px-2 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-accent text-[10px] font-mono font-bold tracking-wider transition-all disabled:opacity-40"
+                title="Match tempo and pitch to Deck A's current BPM"
+              >
+                SYNC BPM TO DECK A ({Math.round((trackA.bpm || 120) * (deckA.speed / 100))})
+              </button>
             </div>
-            <div className="flex items-center gap-2">
-              <Gauge size={10} className="text-muted-foreground shrink-0" />
-              <input
-                data-testid="slider-deck-b-speed"
-                type="range" min={50} max={150} value={deckB.speed}
-                onChange={(e) => setDeckB((p) => ({ ...p, speed: +e.target.value }))}
-                className="flex-1 h-1 accent-accent cursor-pointer"
-              />
-              <span className="text-[12px] font-mono text-accent w-7 text-right">{deckB.speed}%</span>
+
+            {/* Right: Sound Volume & Pitch Sliders */}
+            <div className="flex-1 space-y-1.5 border-l border-border/50 pl-3">
+              <div className="flex items-center gap-2">
+                <Volume2 size={11} className="text-muted-foreground shrink-0" />
+                <input
+                  data-testid="slider-deck-b-volume"
+                  type="range" min={0} max={100} value={deckB.volume}
+                  onChange={(e) => setDeckB((p) => ({ ...p, volume: +e.target.value }))}
+                  className="flex-1 h-1 accent-accent cursor-pointer"
+                />
+                <span className="text-[11px] font-mono font-bold text-accent w-8 text-right">{deckB.volume}%</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Gauge size={11} className="text-muted-foreground shrink-0" />
+                <input
+                  data-testid="slider-deck-b-speed"
+                  type="range" min={50} max={150} value={deckB.speed}
+                  onChange={(e) => setDeckB((p) => ({ ...p, speed: +e.target.value }))}
+                  className="flex-1 h-1 accent-accent cursor-pointer"
+                />
+                <span className="text-[11px] font-mono font-bold text-accent w-8 text-right">{deckB.speed}%</span>
+              </div>
             </div>
           </div>
         </div>

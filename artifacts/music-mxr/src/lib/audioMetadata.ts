@@ -5,6 +5,7 @@ export interface ParsedAudioMetadata {
   year?: string;
   genre?: string;
   trackNumber?: string;
+  bpm?: number;
   filename: string;
 }
 
@@ -145,6 +146,13 @@ function parseId3v2(buffer: ArrayBuffer): Partial<ParsedAudioMetadata> | null {
           case "TCON":
             meta.genre = parseGenre(textVal);
             break;
+          case "TBPM": {
+            const parsedBpm = parseFloat(textVal);
+            if (!isNaN(parsedBpm) && parsedBpm > 0) {
+              meta.bpm = Math.round(parsedBpm);
+            }
+            break;
+          }
           case "TRCK": {
             const num = textVal.split("/")[0].trim().replace(/^0+/, "") || textVal.split("/")[0].trim();
             meta.trackNumber = cleanString(num);
@@ -187,6 +195,13 @@ function parseId3v2(buffer: ArrayBuffer): Partial<ParsedAudioMetadata> | null {
           case "TCO":
             meta.genre = parseGenre(textVal);
             break;
+          case "TBP": {
+            const parsedBpm = parseFloat(textVal);
+            if (!isNaN(parsedBpm) && parsedBpm > 0) {
+              meta.bpm = Math.round(parsedBpm);
+            }
+            break;
+          }
           case "TRK": {
             const num = textVal.split("/")[0].trim().replace(/^0+/, "") || textVal.split("/")[0].trim();
             meta.trackNumber = cleanString(num);

@@ -31,6 +31,8 @@ class AudioEngine {
   private masterEqInput: GainNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
   private masterGainNode: GainNode | null = null;
+  private masterAnalyserNode: AnalyserNode | null = null;
+  private masterTimeData: Uint8Array | null = null;
 
   private gains: number[] = [...EQ_PRESETS.Flat];
   private masterGainVal: number = 75;
@@ -52,7 +54,15 @@ class AudioEngine {
     this.masterEqInput = this.ctx.createGain();
     this.masterGainNode = this.ctx.createGain();
     this.masterGainNode.gain.value = this.calcMasterGain(this.masterGainVal);
-    this.masterGainNode.connect(this.ctx.destination);
+
+    // Analyser node right after master gain to capture real master output volume
+    this.masterAnalyserNode = this.ctx.createAnalyser();
+    this.masterAnalyserNode.fftSize = 256;
+    this.masterAnalyserNode.smoothingTimeConstant = 0.3;
+    this.masterTimeData = new Uint8Array(this.masterAnalyserNode.fftSize);
+
+    this.masterGainNode.connect(this.masterAnalyserNode);
+    this.masterAnalyserNode.connect(this.ctx.destination);
 
     // Build 10-band biquad filter chain in series
     this.eqFilters = EQ_BANDS.map((band, idx) => {
@@ -78,6 +88,29 @@ class AudioEngine {
   public getMasterInput(): GainNode {
     this.getContext();
     return this.masterEqInput!;
+  }
+
+  /**
+   * Returns current master output audio levels [leftLevel, rightLevel] between 0.0 and 1.0
+   */
+  public getMasterLevels(): [number, number] {
+    if (!this.masterAnalyserNode || !this.masterTimeData) return [0, 0];
+    this.masterAnalyserNode.getByteTimeDomainData(this.masterTimeData as Uint8Array<ArrayBuffer>);
+    
+    // Calculate RMS amplitude
+    let sumSquares = 0;
+    const len = this.masterTimeData.length;
+    for (let i = 0; i < len; i++) {
+      const normalized = (this.masterTimeData[i] - 128) / 128;
+      sumSquares += normalized * normalized;
+    }
+    const rms = Math.sqrt(sumSquares / len);
+    // Peak boost for VU responsiveness (0.0 to 1.0)
+    const level = Math.min(1, rms * 3.5);
+    // Slight stereo variation for visual realism
+    const left = level;
+    const right = Math.min(1, level * 0.96);
+    return [left, right];
   }
 
   public resume() {

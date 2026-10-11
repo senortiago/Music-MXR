@@ -109,9 +109,30 @@ interface Props {
   extraTracks?: QueueTrack[];
 }
 
+const STORAGE_KEY = "mxr-song-queue";
+
 export default function SongQueue({ extraTracks = [] }: Props) {
-  const [queue, setQueue] = useState<QueueTrack[]>([...INITIAL_QUEUE]);
-  const seenIds = useRef(new Set(INITIAL_QUEUE.map((t) => t.id)));
+  const [queue, setQueue] = useState<QueueTrack[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [...INITIAL_QUEUE];
+  });
+  const seenIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    queue.forEach((t) => seenIds.current.add(t.id));
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
+    } catch {}
+  }, [queue]);
 
   useEffect(() => {
     const newTracks = extraTracks.filter((t) => !seenIds.current.has(t.id));

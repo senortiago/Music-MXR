@@ -276,11 +276,46 @@ function MasterVuMeter() {
   );
 }
 
+const DECK_A_KEY = "mxr-deck-a-loaded";
+const DECK_B_KEY = "mxr-deck-b-loaded";
+
 export default function MusicMXR() {
   const [autoMix, setAutoMix] = useState(false);
   const [extraQueueTracks, setExtraQueueTracks] = useState<QueueTrack[]>([]);
-  const [deckALoaded, setDeckALoaded] = useState<LoadedTrack | undefined>();
-  const [deckBLoaded, setDeckBLoaded] = useState<LoadedTrack | undefined>();
+
+  const [deckALoaded, setDeckALoaded] = useState<LoadedTrack | undefined>(() => {
+    try {
+      const stored = localStorage.getItem(DECK_A_KEY);
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return undefined;
+  });
+
+  const [deckBLoaded, setDeckBLoaded] = useState<LoadedTrack | undefined>(() => {
+    try {
+      const stored = localStorage.getItem(DECK_B_KEY);
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return undefined;
+  });
+
+  useEffect(() => {
+    try {
+      if (deckALoaded) {
+        const clean = { ...deckALoaded, url: undefined };
+        localStorage.setItem(DECK_A_KEY, JSON.stringify(clean));
+      }
+    } catch {}
+  }, [deckALoaded]);
+
+  useEffect(() => {
+    try {
+      if (deckBLoaded) {
+        const clean = { ...deckBLoaded, url: undefined };
+        localStorage.setItem(DECK_B_KEY, JSON.stringify(clean));
+      }
+    } catch {}
+  }, [deckBLoaded]);
 
   const [panelOrder, setPanelOrder] = useState<PanelId[]>(() => {
     try {

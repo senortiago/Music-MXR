@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { History, Trash2, Clock } from "lucide-react";
 import type { LoadedTrack } from "@/components/DeckPlayer";
 
@@ -33,8 +33,25 @@ const ABQ_A = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-primary/20 
 const ABQ_B = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-accent/20 border-accent/50 text-accent hover:bg-accent/30 transition-colors";
 const ABQ_Q = "text-[11px] font-bold px-1.5 py-0.5 rounded border bg-secondary border-border text-muted-foreground hover:border-primary/40 transition-colors";
 
+const HISTORY_STORAGE_KEY = "mxr-play-history";
+
 export default function PlayHistory({ onLoadToDeckA, onLoadToDeckB, onAddToQueue }: Props) {
-  const [history, setHistory] = useState<HistoryEntry[]>(INITIAL_HISTORY);
+  const [history, setHistory] = useState<HistoryEntry[]>(() => {
+    try {
+      const stored = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_HISTORY;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    } catch {}
+  }, [history]);
 
   return (
     <div className="bg-card border border-border rounded-lg p-3 h-full flex flex-col">

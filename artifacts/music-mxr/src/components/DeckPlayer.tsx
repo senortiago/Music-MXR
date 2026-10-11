@@ -770,12 +770,23 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               >
                 {formatDeckDisplay(trackA)}
               </div>
-              {/* BPM badge on the right side */}
-              <div className="flex items-center gap-1 shrink-0 bg-background/90 px-1.5 py-0.5 rounded border border-primary/30">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
-                <span className="text-xs font-mono font-black text-primary">
-                  {Math.round((trackA.bpm || 120) * (deckA.speed / 100))}
-                </span>
+              {/* BPM badge on the right side with SYNC button placed directly below */}
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <div className="flex items-center gap-1 bg-background/90 px-1.5 py-0.5 rounded border border-primary/30 shadow-xs">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
+                  <span className="text-xs font-mono font-black text-primary">
+                    {Math.round((trackA.bpm || 120) * (deckA.speed / 100))}
+                  </span>
+                </div>
+                <button
+                  data-testid="btn-match-bpm-a"
+                  onClick={matchBpmToDeckB}
+                  disabled={!deckA.hasFile}
+                  className="flex items-center justify-center gap-1 py-0.5 px-1.5 rounded border border-primary/50 bg-primary/15 hover:bg-primary/25 text-primary text-[9px] font-mono font-bold tracking-wider transition-all disabled:opacity-40 shadow-xs"
+                  title="Sync tempo & pitch to Deck B's current BPM"
+                >
+                  SYNC TO B ({Math.round((trackB.bpm || 124) * (deckB.speed / 100))})
+                </button>
               </div>
             </div>
 
@@ -860,17 +871,17 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="flex items-center gap-3 bg-secondary/20 p-2 rounded border border-border/40">
             {/* Left: Transport Buttons & MATCH BPM */}
             <div className="flex flex-col gap-1.5 shrink-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   data-testid="btn-deck-a-cue"
                   onPointerDown={handleCueDownA}
                   onPointerUp={handleCueUpA}
                   onPointerCancel={handleCueUpA}
                   disabled={!deckA.hasFile}
-                  className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                  className={`flex items-center justify-center w-11 h-11 rounded-md border text-[13px] font-black transition-all disabled:opacity-40 select-none shadow-sm ${
                     Math.abs(deckA.currentTime - cuePointA) < 0.15
-                      ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-                      : "border-primary/50 text-primary hover:bg-primary/10"
+                      ? "bg-amber-500/25 border-amber-500 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.5)]"
+                      : "border-primary/50 text-primary hover:bg-primary/15"
                   }`}
                   title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
                 >
@@ -880,41 +891,30 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                   data-testid="btn-deck-a-play"
                   onClick={togglePlayA}
                   disabled={!deckA.hasFile}
-                  className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                  className={`flex items-center justify-center w-11 h-11 rounded-md border transition-all disabled:opacity-40 shadow-sm ${
                     deckA.playing
-                      ? "bg-primary/20 border-primary text-primary"
-                      : "border-border text-muted-foreground hover:border-primary/50"
+                      ? "bg-primary/25 border-primary text-primary shadow-[0_0_12px_rgba(0,220,220,0.4)]"
+                      : "border-border text-foreground/90 hover:border-primary/60 hover:text-primary"
                   }`}
                 >
-                  {deckA.playing ? <Pause size={14} /> : <Play size={14} />}
+                  {deckA.playing ? <Pause size={18} /> : <Play size={18} />}
                 </button>
                 <button
                   data-testid="btn-deck-a-stop"
                   onClick={stopA}
                   disabled={!deckA.hasFile}
-                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
+                  className="flex items-center justify-center w-11 h-11 rounded-md border border-border text-muted-foreground hover:border-border/80 hover:text-foreground disabled:opacity-40 shadow-sm"
                   title="Stop (resets playback and cue marker to beginning)"
                 >
-                  <Square size={12} />
+                  <Square size={16} />
                 </button>
                 <button
                   data-testid="btn-deck-a-next"
-                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-primary/50"
+                  className="flex items-center justify-center w-11 h-11 rounded-md border border-border text-muted-foreground hover:border-primary/50 hover:text-primary shadow-sm"
                 >
-                  <SkipForward size={14} />
+                  <SkipForward size={18} />
                 </button>
               </div>
-
-              {/* Match BPM Button */}
-              <button
-                data-testid="btn-match-bpm-a"
-                onClick={matchBpmToDeckB}
-                disabled={!deckA.hasFile}
-                className="flex items-center justify-center gap-1 py-0.5 px-2 rounded border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-mono font-bold tracking-wider transition-all disabled:opacity-40"
-                title="Match tempo and pitch to Deck B's current BPM"
-              >
-                SYNC BPM TO DECK B ({Math.round((trackB.bpm || 124) * (deckB.speed / 100))})
-              </button>
             </div>
 
             {/* Right: Sound Volume & Pitch Sliders */}
@@ -992,12 +992,23 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
               >
                 {formatDeckDisplay(trackB)}
               </div>
-              {/* BPM badge on the right side */}
-              <div className="flex items-center gap-1 shrink-0 bg-background/90 px-1.5 py-0.5 rounded border border-accent/30">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
-                <span className="text-xs font-mono font-black text-accent">
-                  {Math.round((trackB.bpm || 124) * (deckB.speed / 100))}
-                </span>
+              {/* BPM badge on the right side with SYNC button placed directly below */}
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <div className="flex items-center gap-1 bg-background/90 px-1.5 py-0.5 rounded border border-accent/30 shadow-xs">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase font-mono">BPM</span>
+                  <span className="text-xs font-mono font-black text-accent">
+                    {Math.round((trackB.bpm || 124) * (deckB.speed / 100))}
+                  </span>
+                </div>
+                <button
+                  data-testid="btn-match-bpm-b"
+                  onClick={matchBpmToDeckA}
+                  disabled={!deckB.hasFile}
+                  className="flex items-center justify-center gap-1 py-0.5 px-1.5 rounded border border-accent/50 bg-accent/15 hover:bg-accent/25 text-accent text-[9px] font-mono font-bold tracking-wider transition-all disabled:opacity-40 shadow-xs"
+                  title="Sync tempo & pitch to Deck A's current BPM"
+                >
+                  SYNC TO A ({Math.round((trackA.bpm || 120) * (deckA.speed / 100))})
+                </button>
               </div>
             </div>
 
@@ -1082,17 +1093,17 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
           <div className="flex items-center gap-3 bg-secondary/20 p-2 rounded border border-border/40">
             {/* Left: Transport Buttons & MATCH BPM */}
             <div className="flex flex-col gap-1.5 shrink-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   data-testid="btn-deck-b-cue"
                   onPointerDown={handleCueDownB}
                   onPointerUp={handleCueUpB}
                   onPointerCancel={handleCueUpB}
                   disabled={!deckB.hasFile}
-                  className={`flex items-center justify-center w-8 h-8 rounded border text-[12px] font-bold transition-all disabled:opacity-40 select-none ${
+                  className={`flex items-center justify-center w-11 h-11 rounded-md border text-[13px] font-black transition-all disabled:opacity-40 select-none shadow-sm ${
                     Math.abs(deckB.currentTime - cuePointB) < 0.15
-                      ? "bg-amber-500/20 border-amber-500 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-                      : "border-accent/50 text-accent hover:bg-accent/10"
+                      ? "bg-amber-500/25 border-amber-500 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.5)]"
+                      : "border-accent/50 text-accent hover:bg-accent/15"
                   }`}
                   title="CUE: Press while paused to set/preview; press while playing to stop & jump back"
                 >
@@ -1102,41 +1113,30 @@ export default function DeckPlayer({ autoMix, onAutoMixToggle, deckALoaded, deck
                   data-testid="btn-deck-b-play"
                   onClick={togglePlayB}
                   disabled={!deckB.hasFile}
-                  className={`flex items-center justify-center w-8 h-8 rounded border transition-all disabled:opacity-40 ${
+                  className={`flex items-center justify-center w-11 h-11 rounded-md border transition-all disabled:opacity-40 shadow-sm ${
                     deckB.playing
-                      ? "bg-accent/20 border-accent text-accent"
-                      : "border-border text-muted-foreground hover:border-accent/50"
+                      ? "bg-accent/25 border-accent text-accent shadow-[0_0_12px_rgba(245,158,11,0.4)]"
+                      : "border-border text-foreground/90 hover:border-accent/60 hover:text-accent"
                   }`}
                 >
-                  {deckB.playing ? <Pause size={14} /> : <Play size={14} />}
+                  {deckB.playing ? <Pause size={18} /> : <Play size={18} />}
                 </button>
                 <button
                   data-testid="btn-deck-b-stop"
                   onClick={stopB}
                   disabled={!deckB.hasFile}
-                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-border/80 disabled:opacity-40"
+                  className="flex items-center justify-center w-11 h-11 rounded-md border border-border text-muted-foreground hover:border-border/80 hover:text-foreground disabled:opacity-40 shadow-sm"
                   title="Stop (resets playback and cue marker to beginning)"
                 >
-                  <Square size={12} />
+                  <Square size={16} />
                 </button>
                 <button
                   data-testid="btn-deck-b-next"
-                  className="flex items-center justify-center w-8 h-8 rounded border border-border text-muted-foreground hover:border-accent/50"
+                  className="flex items-center justify-center w-11 h-11 rounded-md border border-border text-muted-foreground hover:border-accent/50 hover:text-accent shadow-sm"
                 >
-                  <SkipForward size={14} />
+                  <SkipForward size={18} />
                 </button>
               </div>
-
-              {/* Match BPM Button */}
-              <button
-                data-testid="btn-match-bpm-b"
-                onClick={matchBpmToDeckA}
-                disabled={!deckB.hasFile}
-                className="flex items-center justify-center gap-1 py-0.5 px-2 rounded border border-accent/40 bg-accent/10 hover:bg-accent/20 text-accent text-[10px] font-mono font-bold tracking-wider transition-all disabled:opacity-40"
-                title="Match tempo and pitch to Deck A's current BPM"
-              >
-                SYNC BPM TO DECK A ({Math.round((trackA.bpm || 120) * (deckA.speed / 100))})
-              </button>
             </div>
 
             {/* Right: Sound Volume & Pitch Sliders */}

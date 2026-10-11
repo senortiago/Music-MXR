@@ -432,10 +432,48 @@ function TreeNode({
   );
 }
 
+const TREE_STORAGE_KEY = "mxr-file-tree";
+const TRACKS_STORAGE_KEY = "mxr-file-tracks";
+
 export default function FileSearch({ onAddToQueue, onLoadToDeckA, onLoadToDeckB }: Props) {
   const [query, setQuery] = useState("");
-  const [tree, setTree] = useState<FileNode[]>(HARDCODED_TREE);
-  const [tracks, setTracks] = useState<TrackInfo[]>(HARDCODED_TRACKS);
+  const [tree, setTree] = useState<FileNode[]>(() => {
+    try {
+      const stored = localStorage.getItem(TREE_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return HARDCODED_TREE;
+  });
+
+  const [tracks, setTracks] = useState<TrackInfo[]>(() => {
+    try {
+      const stored = localStorage.getItem(TRACKS_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return HARDCODED_TRACKS;
+  });
+
+  useEffect(() => {
+    try {
+      // Strip blob URLs before saving to localStorage because object URLs expire on refresh
+      const cleanTree = JSON.parse(JSON.stringify(tree, (key, value) => (key === "url" ? undefined : value)));
+      localStorage.setItem(TREE_STORAGE_KEY, JSON.stringify(cleanTree));
+    } catch {}
+  }, [tree]);
+
+  useEffect(() => {
+    try {
+      const cleanTracks = JSON.parse(JSON.stringify(tracks, (key, value) => (key === "url" ? undefined : value)));
+      localStorage.setItem(TRACKS_STORAGE_KEY, JSON.stringify(cleanTracks));
+    } catch {}
+  }, [tracks]);
+
   const [loading, setLoading] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());

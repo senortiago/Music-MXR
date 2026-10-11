@@ -2,6 +2,8 @@
 
 A high-performance, studio-grade DJ mixing console and broadcast station web application built with React, Vite, Tailwind CSS, Express, and Drizzle ORM. Designed for live streaming, dual-deck mixing, tactile CUE stuttering, hardware-style 10-band EQ, sound sampler pads, and persistent local music library management.
 
+![Music-MXR DJ Console & Broadcast Station Preview](./project-preview.png)
+
 ---
 
 ## Key Features
